@@ -7,7 +7,7 @@ Every `Added`, `Modified` and `Deleted` entity that passes through `SaveChanges`
 produces an immutable `AuditEntry` carrying the user, timestamp, entity type, entity key, action,
 old/new value JSON and a correlation id.
 
-Repository: <https://github.com/dharvi-simform/Simform.Data.Auditing>
+Repository: <https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core>
 
 ---
 
