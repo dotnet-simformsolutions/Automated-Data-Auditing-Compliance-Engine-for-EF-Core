@@ -1,0 +1,65 @@
+name: Publish to NuGet.org
+
+# Manual trigger only, deliberately. Publishing to nuget.org is a one-way door (see
+# docs/PUBLISHING.md) — nothing should push a real package as a side effect of an ordinary commit.
+# Run this from the Actions tab when a release is genuinely ready.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write # required for NuGet Trusted Publishing (OIDC) — see docs/PUBLISHING.md
+
+jobs:
+  build-test-pack-publish:
+    runs-on: ubuntu-latest
+    # Must match the "Environment" field on the nuget.org trusted publishing policy exactly — the
+    # first real run failed with "Environment mismatch: expected 'staging', actual ''" because this
+    # was missing. GitHub creates the environment automatically on first use if it doesn't exist yet.
+    environment: staging
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build (Release)
+        # ContinuousIntegrationBuild activates automatically — GitHub Actions sets CI=true for
+        # every job, which nuget/Directory.Build.props already keys off, so the shipped DLL/PDB
+        # never embed this runner's local build paths.
+        run: dotnet build -c Release --no-restore
+
+      - name: Test
+        # Runs both tiers. The 13 SQL-Server integration tests skip themselves cleanly (with a
+        # stated reason, not a failure) since this runner has no SQL Server instance — see
+        # SqlServerFactAttribute / SqlServerAvailability in the test project. Only the 109 SQLite
+        # in-memory tests actually execute here.
+        run: dotnet test -c Release --no-build
+
+      - name: Pack
+        run: dotnet pack -c Release --no-build -o artifacts
+
+      # Trusted Publishing: exchanges a short-lived GitHub OIDC token for a temporary (~1 hour)
+      # nuget.org API key. No long-lived secret is stored anywhere for this. The exchange only
+      # succeeds if this repo, owner and workflow file exactly match the policy configured on
+      # nuget.org (Repository Owner: dharvi-simform, Repository: Simform.Data.Auditing,
+      # Workflow File: publish.yml).
+      - name: NuGet login (OIDC -> temporary API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: dharvi-patel # nuget.org profile name (Package Owner on the trusted publishing policy)
+
+      - name: Push to NuGet.org
+        run: >
+          dotnet nuget push "artifacts/*.nupkg"
+          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate

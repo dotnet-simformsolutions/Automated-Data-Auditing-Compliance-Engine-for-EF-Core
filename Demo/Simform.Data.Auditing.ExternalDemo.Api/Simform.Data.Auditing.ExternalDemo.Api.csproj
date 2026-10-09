@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Simform.Data.Auditing.ExternalDemo.Api</RootNamespace>
+    <UserSecretsId>simform-auditing-external-demo</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup Label="Swagger / OpenAPI">
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
+  </ItemGroup>
+
+  <ItemGroup Label="EF Core / SQL Server">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup Label="Simform.Data.Auditing — consumed as an ordinary external NuGet package, not a project reference">
+    <!-- ASP.NET Core integration (Simform.Data.Auditing.AspNetCore, used by Program.cs below via
+         the Simform.Data.Auditing.AspNetCore namespace) is included in this one package as of 2.0.0. -->
+    <PackageReference Include="Simform.Data.Auditing" Version="2.0.0" />
+  </ItemGroup>
+
+</Project>

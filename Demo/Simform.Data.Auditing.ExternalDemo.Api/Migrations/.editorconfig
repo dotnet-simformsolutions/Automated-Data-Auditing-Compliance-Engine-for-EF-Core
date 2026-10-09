@@ -1,0 +1,3 @@
+# EF Core scaffolds these files. Generated code, not held to any analyzer rules.
+[*.cs]
+generated_code = true

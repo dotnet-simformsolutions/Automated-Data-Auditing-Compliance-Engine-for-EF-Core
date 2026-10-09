@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Also deliberately not inherited from the repository root — that file turns on central package
+    management, which would make a plain `<PackageReference Include="Simform.Data.Auditing" .../>`
+    with an explicit Version attribute an error. This consumer manages its own versions per
+    PackageReference, the way most real projects do.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

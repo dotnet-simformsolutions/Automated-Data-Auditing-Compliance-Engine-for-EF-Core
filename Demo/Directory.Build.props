@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Deliberately does not import the repository root's Directory.Build.props. MSBuild uses only the
+    nearest Directory.Build.props found walking up from the project directory, so this file fully
+    replaces it rather than extending it — this consumer is not held to the audited package's own
+    internal build standards (TreatWarningsAsErrors, InvariantGlobalization, and so on). It looks
+    like what a downstream team's own project would look like, because that is what it is standing
+    in for.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>
