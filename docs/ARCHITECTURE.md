@@ -13,7 +13,7 @@ see `IMPLEMENTATION-NOTES.md` for the current layout.
 ## 1. Proposed solution structure
 
 ```
-POC_2026/
+Simform.Data.Auditing/
 ├─ Simform.Data.Auditing.slnx          # .NET 10 XML solution format
 ├─ Directory.Build.props               # TFM, nullable, warnings-as-errors, analyzers
 ├─ Directory.Packages.props            # central package management (one version per package)
@@ -58,14 +58,14 @@ POC_2026/
 |---|---|
 | `Simform.Data.Auditing` | The requirement "must not depend on ASP.NET Core" is only real if the compiler enforces it. A separate assembly referencing *only* `Microsoft.EntityFrameworkCore` + `Microsoft.Extensions.*` abstractions makes an accidental `HttpContext` reference a build error rather than a code-review catch. |
 | `Simform.Data.Auditing.AspNetCore` | `ICurrentUserProvider` and `ICorrelationIdProvider` are the only two host-coupled concerns. Splitting them out keeps the core usable from worker services, Functions, console tools and message consumers — which is where a lot of un-audited writes actually happen. Uses `FrameworkReference`, so it adds **zero** package dependencies to consumers. |
-| `Simform.Data.Auditing.Demo.Api` | A package whose whole value proposition is "you write no audit code" must be demonstrated end-to-end against a real provider, with real migrations and real HTTP requests. This is the acceptance test for the POC. |
+| `Simform.Data.Auditing.Demo.Api` | A package whose whole value proposition is "you write no audit code" must be demonstrated end-to-end against a real provider, with real migrations and real HTTP requests. This is the acceptance test for the package. |
 | `Simform.Data.Auditing.Tests` | The correctness claims here (old vs new values, composite keys, owned types, redaction, fail-closed) are exactly the kind that regress silently. Tests run on **SQLite in-memory**, which doubles as proof that the core has no SQL Server coupling. |
 
 ### Projects deliberately **not** created
 
 - **`Simform.Data.Auditing.SqlServer`** — there is nothing provider-specific to put in it. Provider independence is achieved by going through EF metadata (`IEntityType`/`IProperty`/`IKey`), not by shipping an assembly per database. The two knobs that *are* provider-flavoured (JSON column type, transaction capability) are an option and an abstraction, not a package.
 - **`Simform.Data.Auditing.Abstractions`** — a fourth package for four interfaces is a versioning liability with no consumer benefit at this size. Revisit only if a third-party sink ecosystem appears.
-- **`.Analyzers`** — a Roslyn analyzer flagging un-audited `ExecuteUpdate`/`ExecuteDelete` is genuinely valuable, but it is production scope, not POC.
+- **`.Analyzers`** — a Roslyn analyzer flagging un-audited `ExecuteUpdate`/`ExecuteDelete` is genuinely valuable, but it is production scope, not initial scope.
 
 ---
 
@@ -198,8 +198,8 @@ public sealed class AuditOptions
     public bool IncludeConcurrencyTokens { get; set; }
     public OwnedEntityHandling OwnedEntities { get; set; } = OwnedEntityHandling.NestInOwner;
     public int MaxValueLength { get; set; } = 8 * 1024;    // per-property truncation guard
-    public IList<string> SensitivePropertyNames { get; } = [ "Password", "PasswordHash", "Token",
-        "RefreshToken", "AccessToken", "Secret", "ApiKey", "PrivateKey", "Ssn", "CreditCard" ];
+    public IList<string> SensitivePropertyNames { get; set; }      // masked by default — see Q9
+        = [.. AuditingDefaults.CommonSensitivePropertyNames];     // Password, PasswordHash, Token, ApiKey, Ssn, ...
     public SensitiveValueBehavior SensitiveBehavior { get; set; } = SensitiveValueBehavior.Mask;
     public string? SourceName { get; set; }
 }
@@ -280,8 +280,9 @@ HTTP request
       │  6. serialize to JSON (cached JsonSerializerOptions, pooled     │
       │     Utf8JsonWriter — no intermediate dictionaries)              │
       │  7. IAuditSink.WriteAsync(records, ct)                          │
-      │       default sink: a SEPARATE DbContext with NO interceptor,   │
-      │       enlisted on the SAME connection + transaction             │
+      │       default sink (3.0.0): rows added to the SAME DbContext,   │
+      │       only those entries saved via IDatabase.SaveChanges, in    │
+      │       the SAME transaction, then detached; no nested SaveChanges│
       │  8. commit the transaction if this interceptor opened it        │
       └─────────────────────────────────────────────────────────────────┘
           │
@@ -293,6 +294,19 @@ HTTP request
 ```
 
 `SaveChangesFailedAsync` discards the buffer and rolls back any transaction the interceptor opened.
+
+> **As built (3.0.0).** The proposal's "separate un-instrumented `DbContext`" sink became, in the
+> implementation, a write through the audited context itself. Since 3.0.0 it no longer calls a nested
+> `SaveChanges()`: `DbContextAuditSink` adds the audit rows and hands exactly those entries to EF's
+> provider-level `IDatabase.SaveChanges(IList<IUpdateEntry>)` inside the same transaction, then
+> detaches them whatever the outcome — so no business change is re-run, no unrelated pending edit
+> is persisted, no `SaveChanges` interceptor runs for the audit write, and no audit row stays
+> tracked. The transaction the interceptor opens is released on **every** exit path — failure,
+> concurrency exception and cancellation included, not just `SaveChangesFailed`. If the commit
+> itself throws under `FailOpen`, the records go to `IAuditFailureHandler` and the commit exception
+> is rethrown. When the transaction is not committed after EF accepted the changes, those entries
+> are detached so the context does not claim data the database does not hold. See
+> [`PERSISTENCE.md`](PERSISTENCE.md) and `IMPLEMENTATION-NOTES.md` §16.
 
 ---
 
@@ -464,9 +478,19 @@ Default (`OwnedEntityHandling.NestInOwner`): owned entries are detected with `en
 Two edges that must be handled explicitly:
 
 - The owner may be `Unchanged` while the owned entry is `Modified`. The owner still needs a `Modified` audit record — otherwise the change vanishes entirely.
-- Owned **collections** (`OwnsMany`) have their own synthetic keys and nest as JSON arrays. POC covers owned references; owned collections are production scope.
+- Owned **collections** (`OwnsMany`) have their own synthetic keys and nest as JSON arrays. The initial scope covers owned references; owned collections are production scope.
 
 `SeparateRecords` and `Ignore` remain available for teams that want the raw behaviour.
+
+**EF Core complex types** (audited since 3.0.0). Unlike owned types, a `ComplexProperty` has no
+`EntityEntry` of its own — its values live on the containing entity's entry — so it needs no
+folding, but it does need explicit walking: before 3.0.0 a change confined to a complex type was
+dropped entirely and the entity looked "Modified with nothing changed". Now complex properties nest
+as JSON objects (change paths such as `Address.City` and `Address.Geo.Latitude`), and a
+`ComplexCollection` is captured as a JSON array of element snapshots, with the change recorded
+against the collection (`Phones`). Masking and ignore rules apply inside complex types —
+`[AuditMasked]`/`[AuditIgnore]` on members, and the name lists — and a whole complex property can be
+masked or ignored by attribute or by name.
 
 ### Q8. Should navigation properties be included in JSON snapshots?
 
@@ -478,16 +502,16 @@ Foreign key values fully capture the relationship change, which is what the trai
 
 ### Q9. How should sensitive properties be excluded?
 
-> **Updated from the original proposal** — layer 3 below is no longer default-on. See
-> [`IMPLEMENTATION-NOTES.md` §5](IMPLEMENTATION-NOTES.md) for why, and
-> [`SENSITIVE-DATA.md`](SENSITIVE-DATA.md) for the full configuration guide and the security
-> implications of what an audit snapshot contains.
+> **Updated from the original proposal.** Layer 3 was briefly made opt-in
+> ([`IMPLEMENTATION-NOTES.md` §5](IMPLEMENTATION-NOTES.md)); 3.0.0 restored it as the default
+> (§16 there). See [`SENSITIVE-DATA.md`](SENSITIVE-DATA.md) for the full configuration guide and the
+> security implications of what an audit snapshot contains.
 
 Four layers, resolved in this precedence order — first match wins:
 
 1. **Model configuration** (authoritative): `modelBuilder.Entity<User>().Property(u => u.PasswordHash).IsAuditIgnored()`, stored as an EF model annotation. Prefer this mechanism: it works for shadow properties, needs no attributes on domain types, and lives with the rest of the mapping.
 2. **Attributes**: `[AuditIgnore]` and `[AuditMasked]`, on a property or a whole type. Convenient for teams that keep configuration on the entity.
-3. **Name convention** (opt-in, not default-on): case-insensitive match against `SensitivePropertyNames`, which is **empty until the application configures it** — one call to `AuditingDefaults.UseCommonSensitivePropertyNames()` adds a curated starting set (`Password`, `PasswordHash`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ApiKey`, `PrivateKey`, `Ssn`, `CreditCard`, and related names). The package never masks a property purely because of what it is named unless the application asked it to.
+3. **Name convention** (on by default): case-insensitive match against `SensitivePropertyNames`, which **starts pre-populated** with `AuditingDefaults.CommonSensitivePropertyNames` (`Password`, `PasswordHash`, `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ClientSecret`, `ApiKey`, `PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`). The reason is that audit rows are immutable: a credential written into one cannot be taken back out. Over-masking is visible and fixable; under-masking is neither. An application opts out per name (`o.SensitivePropertyNames.Remove("Secret")`) or takes full control with `Clear()`; assigning a new list replaces the defaults, `o.UseCommonSensitivePropertyNames()` re-adds them, and configuration binding adds to them. A name list is still a guess — domain-specific names (`NationalId`, `Salary`, ...) must be added by the application.
 4. **Custom policy hook**: `Func<IProperty, SensitivityDecision>` for anything else, e.g. driven by a data-classification annotation.
 
 Default behaviour is **mask, not omit** — emit `"***"`. Omitting makes "the password changed" indistinguishable from "the password did not change", which is precisely the event a security audit needs to see. `SensitiveValueBehavior.Omit` is available where even the existence of the field is sensitive.
@@ -504,6 +528,11 @@ Structurally first, defensively second:
 2. `AuditEntry` (and anything implementing the `IAuditRecord` marker) is excluded in `AuditEntityPlan` — a cheap type check costing nothing on the hot path.
 3. An `AsyncLocal<bool>` re-entrancy guard for the same-context configuration, where the audit rows really do pass back through the interceptor.
 4. The interceptor is registered **per `DbContext` type**, never globally — so an application's audit-*reading* context is never accidentally instrumented.
+
+> **As built (3.0.0):** the default sink writes through the audited context, but via EF's
+> provider-level `IDatabase.SaveChanges` rather than `SaveChanges()`, so no `SaveChanges` interceptor
+> runs for the audit write at all — recursion is again structurally impossible. `AuditSuppressionScope`
+> is no longer needed by the sink and remains public for applications that want to suppress auditing.
 
 ### Q11. How should transactions work?
 
@@ -572,9 +601,15 @@ Note that one HTTP request may call `SaveChanges` several times: those become se
 
 **Direct answer: they cannot be audited by a `SaveChangesInterceptor`, because they never touch the change tracker and never call `SaveChanges`.** This is the package's most important limitation and it belongs in the README, not a footnote. The same applies to `ExecuteSqlRaw`, stored procedures, and anything touching the database out of band.
 
-The mitigations, in order of what the POC will actually ship:
+The mitigations, in order of what the initial release actually ships:
 
-1. **Audited wrappers** (POC): `ExecuteUpdateAuditedAsync` / `ExecuteDeleteAuditedAsync` extension methods that project the affected rows' keys and audited values first, run the bulk operation, then write audit records — all inside one transaction. The extra `SELECT` is the honest price of auditing a set-based operation; teams that use bulk operations *because* of performance can measure it and decide.
+1. **Audited wrappers** (initial release): `ExecuteUpdateAuditedAsync` / `ExecuteDeleteAuditedAsync` extension methods that project the affected rows' keys and audited values first, run the bulk operation, then write audit records — all inside one transaction. The extra `SELECT` is the honest price of auditing a set-based operation; teams that use bulk operations *because* of performance can measure it and decide.
+
+   Hardened in 3.0.0 so the audit trail cannot diverge from what the DML touched:
+   - The `DELETE`/`UPDATE` runs restricted to **exactly the primary keys that were read** (ANDed with the original predicate), in chunks of 500 keys (single-column key) or 50 (composite key). A row inserted or changed by another transaction between the `SELECT` and the DML can never be affected unaudited.
+   - If the affected row count differs from the audited count, the new `AuditConcurrencyException` is thrown and nothing is kept — rolled back if the package owns the transaction; the caller must roll back otherwise.
+   - The package uses a caller's transaction as found. For strict protection against stale old values, run the operation inside your own `RepeatableRead`/`Serializable` transaction.
+   - A targeted row that is tracked **with unsaved edits** is refused with `InvalidOperationException` — old values must be the database's, not in-memory edits. Rows tracked without changes are reloaded from the database before capture.
 2. **Roslyn analyzer** (production): flag raw `ExecuteUpdate`/`ExecuteDelete` on audited entity types, with a code fix offering the audited wrapper. This is what actually prevents the gap at scale — documentation does not.
 3. **Database-level capture** (production, defence in depth): SQL Server temporal tables, Change Data Capture, or triggers. Provider-specific and outside the package's remit, but the only thing that catches a DBA running an `UPDATE` by hand.
 
@@ -615,7 +650,7 @@ SQL Server 2025's native `json` column type and PostgreSQL's `jsonb` then become
 
 | # | Risk / edge case | Impact | Mitigation |
 |---|---|---|---|
-| 1 | `ExecuteUpdate` / `ExecuteDelete` / raw SQL bypass the interceptor | **Silent audit gaps** — the highest-severity risk here | Audited wrappers (POC), Roslyn analyzer + CDC/temporal tables (production), prominent README warning |
+| 1 | `ExecuteUpdate` / `ExecuteDelete` / raw SQL bypass the interceptor | **Silent audit gaps** — the highest-severity risk here | Audited wrappers restricted to the keys they read, with an affected-count check (initial release, hardened in 3.0.0), Roslyn analyzer + CDC/temporal tables (production), prominent README warning |
 | 2 | `SavedChanges` fires after EF's implicit commit | Audit write is not atomic despite appearing to be | Interceptor owns the transaction (Q11 strategy C) |
 | 3 | Store-generated keys unknown pre-save | `EntityId = 0` on every insert | Two-phase capture → finalize |
 | 4 | Detached entity marked `Modified` without being loaded | `OldValues == NewValues` — the audit record lies | Document load-then-modify; opt-in `GetDatabaseValuesAsync`; flag untrustworthy originals in metadata |
@@ -628,7 +663,7 @@ SQL Server 2025's native `json` column type and PostgreSQL's `jsonb` then become
 | 11 | GDPR erasure vs immutable audit | Direct legal conflict | Pseudonymised `UserId`, crypto-shredding, documented retention policy — a decision the adopting team must make explicitly |
 | 12 | Concurrency tokens / `rowversion` | Every record shows a spurious change | Excluded by default (`IncludeConcurrencyTokens = false`) |
 | 13 | Re-entrancy if the sink shares the context | Infinite recursion | Separate un-instrumented context (primary), type exclusion + `AsyncLocal` guard (backup) |
-| 14 | Audit table growth | Unbounded storage, degraded inserts | Monthly partitioning on `OccurredAtUtc`, retention job, cold-storage archive — production scope, but size it during the POC |
+| 14 | Audit table growth | Unbounded storage, degraded inserts | Monthly partitioning on `OccurredAtUtc`, retention job, cold-storage archive — production scope, but size it before rollout |
 | 15 | `DateTime.UtcNow` scattered through the code | Untestable, inconsistent timestamps within one batch | Inject `TimeProvider`; resolve the timestamp **once** per batch |
 | 16 | Multi-tenancy | Cross-tenant audit leakage | `TenantId` captured on every record; audit reads must apply the same query filters as business reads |
 | 17 | Correlation header is attacker-controlled | Log injection, unbounded values | Validate length and character set before storing |
@@ -662,14 +697,14 @@ Packaging decisions already applied in `src/Directory.Build.props`:
 - **Symbol packages** (`.snupkg`) and `EmbedUntrackedSources`, for debuggable consumers.
 - **Deterministic CI builds** via `ContinuousIntegrationBuild` when `CI=true`.
 - **`TreatWarningsAsErrors` + NuGet audit** — this already caught two vulnerable transitive packages during scaffolding, before a line of implementation existed.
-- **Versioning**: SemVer 2.0, `0.1.0-preview.N` through the POC, `1.0.0` when the public surface is frozen.
+- **Versioning**: SemVer 2.0, `0.1.0-preview.N` during initial development, `1.0.0` when the public surface is frozen.
 - **Production additions**: `icon.png`, `PackageProjectUrl`/`RepositoryUrl`, package signing, and a public API approval test (`PublicApiAnalyzers`) so breaking changes become build failures.
 
 ---
 
-## 11. POC scope vs production scope
+## 11. Initial scope vs production scope
 
-### POC — what this proposal builds once approved
+### Initial scope — what this proposal builds once approved
 
 | Area | Included |
 |---|---|

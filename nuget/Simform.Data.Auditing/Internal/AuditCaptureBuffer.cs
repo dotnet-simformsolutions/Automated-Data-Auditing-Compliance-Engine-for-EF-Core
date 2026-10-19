@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Simform.Data.Auditing.Internal;
@@ -51,6 +52,16 @@ internal sealed class AuditCaptureBuffer
 {
     /// <summary>The entries captured in phase one.</summary>
     public List<PendingAudit> Entries { get; } = [];
+
+    /// <summary>
+    /// Every entry this save is writing, audited or not, with the state it had before the save.
+    /// </summary>
+    /// <remarks>
+    /// Needed when the business write is rolled back after EF has already accepted the changes:
+    /// those entries then claim to be saved when the database says otherwise, and have to be
+    /// detached so the context stops contradicting the database.
+    /// </remarks>
+    public List<(EntityEntry Entry, EntityState State)> SavedEntries { get; } = [];
 
     /// <summary>The transaction covering this save, and who owns it.</summary>
     public AuditTransactionLease Lease { get; set; }

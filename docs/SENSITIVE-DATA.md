@@ -6,26 +6,30 @@ what an audit snapshot should be allowed to contain in the first place.
 
 ---
 
-## 1. The core rule: nothing is excluded by name unless you say so
+## 1. The core rule: safe by default, then made specific to your domain
 
-`AuditOptions.SensitivePropertyNames` — the list of property names treated as sensitive — **defaults
-to empty.** With zero configuration, the package captures every scalar property of every audited
-entity, including one named `PasswordHash`.
+`AuditOptions.SensitivePropertyNames` — the list of property names treated as sensitive — **starts
+pre-populated** with `AuditingDefaults.CommonSensitivePropertyNames`: `Password`, `PasswordHash`,
+`PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ClientSecret`, `ApiKey`,
+`PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`. With zero
+configuration, a property with one of those names is masked wherever it appears.
 
-This is a deliberate, load-bearing decision, not an oversight:
+This is a deliberate, load-bearing decision (made in 3.0.0 — earlier versions defaulted to an empty
+list, see [`IMPLEMENTATION-NOTES.md`](IMPLEMENTATION-NOTES.md) §5 and §16):
 
-- A property named `Secret` on a type your application does not fully control might be a game's
-  daily unlock code, not a credential. Masking it because of its name, with nobody having asked for
-  that, silently removes data a team wanted audited — which is its own class of bug, and a much
-  harder one to notice, because nothing errors and nothing logs; the data is just quietly gone.
-- "The package protects sensitive data" is only a meaningful claim if *sensitive* is something your
-  application defined. A built-in list that runs by default is really a guess about your domain, and
-  a guess is not a security control — a control has to be something you can point to and say "yes,
-  we decided that."
+- **Audit rows are immutable.** A credential written into an append-only table cannot be taken back
+  out — that is the whole point of the table. A default that captures `PasswordHash` in clear text
+  until someone remembers to configure otherwise is a default that leaks, permanently.
+- **The two failure modes are not symmetric.** Over-masking is visible — someone reading the trail
+  sees `"***"` where they expected a value — and fixable with one line of configuration. Under-masking
+  is neither: nothing errors, nothing logs, and the secret is already in every backup.
 
-So masking by name is available, effective, and easy to turn on — it is simply never turned on for
-you. Everything else in this document is about how you turn it on for the properties that matter in
-your application.
+A name list is still a guess about your domain, not a security control on its own. A property named
+`Secret` on a type you do not fully control might be a game's daily unlock code rather than a
+credential, so the defaults are easy to opt out of. And the list cannot know your domain's own
+sensitive names — a `NationalId`, a `Salary`, an internal `SecurityAnswer` — so those must still be
+added by the application. Everything else in this document is about how you shape the default to the
+properties that matter in your application.
 
 ---
 
@@ -62,23 +66,34 @@ application — exactly the properties named in the brief for this feature:
 services.AddSimformAuditing(options =>
 {
     // The curated preset — Password, PasswordHash, RefreshToken, AccessToken, Secret, ApiKey and a
-    // handful of closely related names — added explicitly, in one call:
-    options.UseCommonSensitivePropertyNames();
-
-    // Anything specific to your domain goes on top, by the same mechanism:
+    // handful of closely related names — is already in the list. Anything specific to your domain
+    // goes on top, by the same mechanism:
     options.SensitivePropertyNames.Add("NationalId");
     options.SensitivePropertyNames.Add("BankAccountNumber");
+
+    // A default name that is not sensitive in your domain can be unmasked individually:
+    options.SensitivePropertyNames.Remove("Secret");
 });
 ```
 
-Or from `appsettings.json`, if you bind options from configuration:
+To take full control instead, `Clear()` the list, or assign a new one — assignment replaces the
+defaults, and `UseCommonSensitivePropertyNames()` puts them back:
+
+```csharp
+services.AddSimformAuditing(options =>
+{
+    options.SensitivePropertyNames = ["NationalId"];
+    options.UseCommonSensitivePropertyNames();   // keep the common secrets masked too
+});
+```
+
+Or from `appsettings.json`, if you bind options from configuration — binding **adds to** the
+defaults rather than replacing them:
 
 ```json
 {
   "Auditing": {
-    "SensitivePropertyNames": [
-      "Password", "PasswordHash", "RefreshToken", "AccessToken", "Secret", "ApiKey", "NationalId"
-    ]
+    "SensitivePropertyNames": [ "NationalId", "BankAccountNumber" ]
   }
 }
 ```
@@ -117,9 +132,13 @@ configuration when you do not, or when the list needs to change per deployment w
 1. Model configuration (`IsAuditIgnored()` / `IsAuditMasked()`) — the most specific, and the only
    route that reaches shadow properties.
 2. Attributes (`[AuditIgnore]` / `[AuditMasked]`).
-3. `SensitivePropertyNames`, once you have configured it.
+3. `SensitivePropertyNames` — the defaults plus whatever you added, minus whatever you removed.
 4. In `AuditCaptureMode.OptIn`, anything not explicitly marked `[Audited]` is omitted regardless of
    the above.
+
+The same rules apply inside EF Core complex types (since 3.0.0): `[AuditMasked]`/`[AuditIgnore]` on
+a complex type's members and the name lists are honoured there, and a whole complex property can be
+masked or ignored by attribute or by name.
 
 A property's primary key status overrides an *omit* outcome specifically — see §5. Full detail on
 every mechanism, including shadow-property and owned-type handling, is in
@@ -151,7 +170,7 @@ something (an internal feature-flag override on a specific account, say).
 |---|---|
 | Excluded properties never appear in `OldValues`/`NewValues` | Masking replaces the value before serialization; omission drops the property from the snapshot before it is built. Neither path can leak the raw value — see `EntitySnapshotBuilder.Build` and `AuditPlanCache.BuildProperties`. |
 | Works for Added, Modified and Deleted | The same cached `AuditEntityPlan` — the same masked/omitted property list — drives every snapshot, regardless of which side of the change it is being read for. `SensitivePropertyTests.Exclusion_holds_for_Added_Modified_and_Deleted` proves all three directly, including the case that is easiest to get wrong: a deleted entry's key is captured before the entry detaches (see [PERSISTENCE.md](PERSISTENCE.md) §4), and that pre-detach capture is still masked. |
-| Navigation properties are not serialized | `AuditEntityPlan` is built from `entityType.GetProperties()` — scalars and shadow properties only. Navigations are never enumerated, except owned references, which are walked explicitly and folded in as nested snapshots (`ARCHITECTURE.md` §8 Q8). |
+| Navigation properties are not serialized | `AuditEntityPlan` is built from `entityType.GetProperties()` — scalars and shadow properties only. Navigations are never enumerated, except owned references, which are walked explicitly and folded in as nested snapshots (`ARCHITECTURE.md` §8 Q8). Complex properties are part of the entity, not navigations, and are nested the same way. |
 | No circular references, no full object graphs | A direct consequence of the point above: nothing about entity snapshotting ever follows a navigation property, so there is no graph to cycle through in the first place. `ConfigurationTests.Navigation_properties_are_never_serialized` asserts this for every property on a representative snapshot. |
 
 ---
@@ -226,7 +245,7 @@ not a technical one. Three patterns, in increasing order of how completely they 
    key on erasure. The audit row survives, structurally, but its sensitive content becomes
    permanently unrecoverable. This is the strongest of the three, and the only one of them not
    covered by anything in this package today — it needs a value converter or an
-   `IAuditMetadataEnricher`-adjacent hook that this POC does not yet provide (see
+   `IAuditMetadataEnricher`-adjacent hook that this package does not yet provide (see
    `docs/ARCHITECTURE.md`'s production-scope table).
 3. **A documented, bounded retention window**, after which rows age out entirely (§9 of
    [PERSISTENCE.md](PERSISTENCE.md) covers partitioning and a retention job). This resolves the
@@ -250,7 +269,8 @@ checking specifically if your log sink is less trusted than your database.
 
 | You want to | Do this |
 |---|---|
-| Protect the common credential/token shapes | `options.UseCommonSensitivePropertyNames();` |
+| Protect the common credential/token shapes | Nothing — masked by default. After `Clear()` or assigning a new list, `options.UseCommonSensitivePropertyNames();` |
+| Unmask a default name that is not sensitive in your domain | `options.SensitivePropertyNames.Remove("Secret")` |
 | Protect a domain-specific field, everywhere it appears | `options.SensitivePropertyNames.Add("YourFieldName")` |
 | Protect one field on one type you own | `[AuditMasked]` on the property |
 | Protect one field on a type you do not own, or without touching the entity | `options.IgnoredProperties.Add("TypeName.FieldName")` or `builder.Property(e => e.Field).IsAuditMasked()` in `OnModelCreating` |

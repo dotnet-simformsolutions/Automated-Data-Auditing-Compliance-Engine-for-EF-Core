@@ -33,9 +33,9 @@ builder.Services.AddSimformAuditingForAspNetCore(
     {
         options.SourceName = "Simform.Data.Auditing.ExternalDemo.Api";
 
-        // Sensitive-property masking is opt-in by design (see the package's SENSITIVE-DATA.md).
-        // Employee.Salary is masked via IsAuditMasked() in HrDbContext.OnModelCreating — model
-        // configuration, not something set here.
+        // Common secret names (Password, Token, ApiKey, ...) are masked by default (see the
+        // package's SENSITIVE-DATA.md). Salary is not a secret name, so Employee.Salary is masked
+        // explicitly via IsAuditMasked() in HrDbContext.OnModelCreating.
     },
     configureAspNetCore: options => options.CorrelationHeader = "X-Correlation-ID");
 

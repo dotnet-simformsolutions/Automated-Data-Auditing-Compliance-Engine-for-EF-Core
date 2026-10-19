@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Options;
 using Simform.Data.Auditing.Internal;
@@ -21,6 +23,23 @@ namespace Simform.Data.Auditing;
 /// These methods close the gap by reading the affected rows before the operation runs. That extra
 /// query is the honest price of auditing a set-based operation: teams that reach for bulk operations
 /// specifically for performance can measure it and decide.
+/// </para>
+/// <para>
+/// <b>Exactly the audited rows are affected.</b> The operation runs against the keys that were
+/// read, not against the original predicate alone, so a row inserted or changed by another
+/// transaction between the read and the write can never be deleted or updated without an audit
+/// record. If the number of rows affected differs from the number read, another transaction got
+/// in between, and an <see cref="AuditConcurrencyException"/> is thrown and nothing is kept. For a
+/// guarantee that the captured old values cannot go stale between the read and the write either,
+/// run the call inside your own transaction at <c>RepeatableRead</c> or <c>Serializable</c>
+/// isolation; the package uses a caller's transaction as it finds it.
+/// </para>
+/// <para>
+/// <b>Rows with unsaved edits are refused.</b> The old values must be what the database holds, so a
+/// targeted row that is tracked with pending changes raises an <see cref="InvalidOperationException"/>
+/// before anything is written. Save or discard those edits first. Rows that were already tracked
+/// without changes are re-read from the database before they are captured. Unrelated pending
+/// changes in the context are left alone: the audit write saves only the audit rows.
 /// </para>
 /// <para>
 /// Resolve this from DI and call it instead of the raw EF methods:
@@ -80,14 +99,14 @@ public sealed class AuditedBulkOperations(
 
         try
         {
-            // Tracked, not AsNoTracking: shadow properties only materialise into the change tracker.
-            var affected = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
+            var affected = await ReadAffectedAsync(source, context, cancellationToken).ConfigureAwait(false);
             var records = new List<AuditEntry>(affected.Count);
+            var keys = new List<object?[]>(affected.Count);
             var batch = NewBatchContext();
 
-            foreach (var entity in affected)
+            foreach (var entry in affected)
             {
-                var entry = context.Entry(entity);
+                keys.Add(ReadKey(entry, plan));
                 var snapshot = EntitySnapshotBuilder.Build(
                     entry, plan, planCache, _options, SnapshotValueSource.Current);
 
@@ -103,12 +122,18 @@ public sealed class AuditedBulkOperations(
             }
 
             // Detach before the delete so the tracker does not hold rows that no longer exist.
-            foreach (var entity in affected)
+            foreach (var entry in affected)
             {
-                context.Entry(entity).State = EntityState.Detached;
+                entry.State = EntityState.Detached;
             }
 
-            var count = await source.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            var count = 0;
+            foreach (var chunk in RestrictToKeys(source, plan.KeyProperties, keys))
+            {
+                count += await chunk.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            EnsureAffectedMatches(count, records.Count, "deleted", typeof(TEntity));
 
             if (records.Count > 0)
             {
@@ -122,7 +147,8 @@ public sealed class AuditedBulkOperations(
         }
         catch
         {
-            await lease.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            // CancellationToken.None: a cancelled caller token must not stop the rollback.
+            await lease.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         finally
@@ -170,12 +196,13 @@ public sealed class AuditedBulkOperations(
 
         try
         {
-            var affected = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
+            var affected = await ReadAffectedAsync(source, context, cancellationToken).ConfigureAwait(false);
 
             var before = new List<(EntityEntry Entry, EntitySnapshot Snapshot, string Id, string? KeyJson)>(affected.Count);
-            foreach (var entity in affected)
+            var keys = new List<object?[]>(affected.Count);
+            foreach (var entry in affected)
             {
-                var entry = context.Entry(entity);
+                keys.Add(ReadKey(entry, plan));
                 before.Add((
                     entry,
                     EntitySnapshotBuilder.Build(entry, plan, planCache, _options, SnapshotValueSource.Current),
@@ -183,7 +210,13 @@ public sealed class AuditedBulkOperations(
                     AuditKeyFormatter.FormatJson(entry, plan.KeyProperties)));
             }
 
-            var count = await source.ExecuteUpdateAsync(setters, cancellationToken).ConfigureAwait(false);
+            var count = 0;
+            foreach (var chunk in RestrictToKeys(source, plan.KeyProperties, keys))
+            {
+                count += await chunk.ExecuteUpdateAsync(setters, cancellationToken).ConfigureAwait(false);
+            }
+
+            EnsureAffectedMatches(count, before.Count, "updated", typeof(TEntity));
 
             var records = new List<AuditEntry>(before.Count);
             var batch = NewBatchContext();
@@ -195,7 +228,7 @@ public sealed class AuditedBulkOperations(
 
                 if (entry.State == EntityState.Detached)
                 {
-                    // The row disappeared between the read and the update.
+                    // Cannot happen once the counts matched, but a missing row is not worth a crash.
                     continue;
                 }
 
@@ -218,13 +251,172 @@ public sealed class AuditedBulkOperations(
         }
         catch
         {
-            await lease.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            // CancellationToken.None: a cancelled caller token must not stop the rollback.
+            await lease.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         finally
         {
             await lease.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Reads the rows the operation will affect, so their current state can be audited.
+    /// </summary>
+    /// <remarks>
+    /// Tracked, not <c>AsNoTracking</c>: shadow properties only materialise into the change tracker.
+    /// The catch is identity resolution — a row the context already tracks comes back as the tracked
+    /// instance, with whatever the application did to it in memory. Pending edits are therefore
+    /// refused, and unchanged tracked rows are re-read, so the snapshot is the database's state.
+    /// </remarks>
+    private static async Task<List<EntityEntry>> ReadAffectedAsync<TEntity>(
+        IQueryable<TEntity> source,
+        DbContext context,
+        CancellationToken cancellationToken)
+        where TEntity : class
+    {
+        var alreadyTracked = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach (var tracked in context.ChangeTracker.Entries<TEntity>())
+        {
+            alreadyTracked.Add(tracked.Entity);
+        }
+
+        var entities = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = new List<EntityEntry>(entities.Count);
+
+        foreach (var entity in entities)
+        {
+            var entry = context.Entry(entity);
+            if (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException(
+                    $"The {entry.Metadata.DisplayName()} row with key "
+                    + $"{AuditKeyFormatter.Format(entry, entry.Metadata.FindPrimaryKey()!.Properties)} is targeted "
+                    + $"by an audited bulk operation but is tracked with unsaved changes ({entry.State}). "
+                    + "Its audit record would describe the in-memory edits rather than what the database "
+                    + "holds. Call SaveChanges, or discard the edits, before running the bulk operation.");
+            }
+
+            if (alreadyTracked.Contains(entity))
+            {
+                await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
+                if (entry.State == EntityState.Detached)
+                {
+                    // Deleted from the database since it was loaded: not a row this operation affects.
+                    continue;
+                }
+            }
+
+            entries.Add(entry);
+        }
+
+        return entries;
+    }
+
+    private static object?[] ReadKey(EntityEntry entry, AuditEntityPlan plan)
+    {
+        var key = new object?[plan.KeyProperties.Count];
+        for (var i = 0; i < key.Length; i++)
+        {
+            key[i] = entry.Property(plan.KeyProperties[i].Name).CurrentValue;
+        }
+
+        return key;
+    }
+
+    // Small enough to stay well inside every provider's parameter limit (SQL Server: 2,100).
+    private const int SingleKeyChunkSize = 500;
+    private const int CompositeKeyChunkSize = 50;
+
+    /// <summary>
+    /// Narrows the operation to the rows that were read, in chunks. The original predicate is kept
+    /// as well, so a row changed so that it no longer matches is not touched either.
+    /// </summary>
+    private static IEnumerable<IQueryable<TEntity>> RestrictToKeys<TEntity>(
+        IQueryable<TEntity> source,
+        IReadOnlyList<IProperty> keyProperties,
+        List<object?[]> keys)
+        where TEntity : class
+    {
+        var chunkSize = keyProperties.Count == 1 ? SingleKeyChunkSize : CompositeKeyChunkSize;
+        for (var offset = 0; offset < keys.Count; offset += chunkSize)
+        {
+            var chunk = keys.GetRange(offset, Math.Min(chunkSize, keys.Count - offset));
+            yield return source.Where(BuildKeyPredicate<TEntity>(keyProperties, chunk));
+        }
+    }
+
+    private static Expression<Func<TEntity, bool>> BuildKeyPredicate<TEntity>(
+        IReadOnlyList<IProperty> keyProperties,
+        List<object?[]> keys)
+    {
+        var parameter = Expression.Parameter(typeof(TEntity), "e");
+
+        if (keyProperties.Count == 1)
+        {
+            // e => values.Contains(EF.Property<TKey>(e, "Id")), with the array reached through a
+            // member access so EF sends it as a parameter rather than inlining every value.
+            var keyType = keyProperties[0].ClrType;
+            var values = Array.CreateInstance(keyType, keys.Count);
+            for (var i = 0; i < keys.Count; i++)
+            {
+                values.SetValue(keys[i][0], i);
+            }
+
+            var holder = Activator.CreateInstance(typeof(ValueHolder<>).MakeGenericType(values.GetType()), values)!;
+            var contains = Expression.Call(
+                typeof(Enumerable),
+                nameof(Enumerable.Contains),
+                [keyType],
+                Expression.Property(Expression.Constant(holder), nameof(ValueHolder<object>.Value)),
+                PropertyAccess(parameter, keyProperties[0]));
+
+            return Expression.Lambda<Func<TEntity, bool>>(contains, parameter);
+        }
+
+        // Composite keys: (k1 = a AND k2 = b) OR (k1 = c AND k2 = d) ...
+        Expression? body = null;
+        foreach (var key in keys)
+        {
+            Expression? match = null;
+            for (var i = 0; i < keyProperties.Count; i++)
+            {
+                var equal = Expression.Equal(
+                    PropertyAccess(parameter, keyProperties[i]),
+                    Expression.Constant(key[i], keyProperties[i].ClrType));
+                match = match is null ? equal : Expression.AndAlso(match, equal);
+            }
+
+            body = body is null ? match : Expression.OrElse(body, match!);
+        }
+
+        return Expression.Lambda<Func<TEntity, bool>>(body ?? Expression.Constant(false), parameter);
+    }
+
+    private static MethodCallExpression PropertyAccess(ParameterExpression parameter, IProperty property) =>
+        Expression.Call(
+            typeof(EF),
+            nameof(EF.Property),
+            [property.ClrType],
+            parameter,
+            Expression.Constant(property.Name));
+
+    private static void EnsureAffectedMatches(int affected, int audited, string verb, Type entityType)
+    {
+        if (affected != audited)
+        {
+            throw new AuditConcurrencyException(
+                $"An audited bulk operation on {entityType.Name} read and audited {audited} row(s) but "
+                + $"{verb} {affected}: another transaction changed or removed some of them in between. "
+                + "Nothing was kept. Retry the operation, or run it in a transaction at RepeatableRead "
+                + "or Serializable isolation to prevent the race.");
+        }
+    }
+
+    private sealed class ValueHolder<T>(T value)
+    {
+        public T Value { get; } = value;
     }
 
     private BatchContext NewBatchContext() => new(

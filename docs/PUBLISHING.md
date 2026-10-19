@@ -7,6 +7,12 @@ near the end of this document for that history, and
 and how each was fixed. `2.0.0` — the two packages merged into one, see §12 there — is prepared and
 verified, and now published alongside them — see "Published" for all three.
 
+`3.0.0` (correctness fixes and a safe-by-default masking change, see
+[`IMPLEMENTATION-NOTES.md` §16](IMPLEMENTATION-NOTES.md)) is the current version in the repository.
+Every earlier version was published from a personal nuget.org account; future releases publish from
+a Simform organization account — see "Publishing from the Simform organization" below, and
+[`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) for the full go-public checklist.
+
 ---
 
 ## Pre-publish checklist — results
@@ -32,7 +38,7 @@ Two real, concrete findings — not just re-confirmations of prior work.
 
 **Local absolute file paths were embedded in the shipped binaries.** `Simform.Data.Auditing.dll`'s
 debug directory, and `Simform.Data.Auditing.pdb` itself, both contained the literal path
-`C:\POC_2026\src\Simform.Data.Auditing\...` from this development machine. That is local
+`<repo-root>\src\Simform.Data.Auditing\...` from this development machine. That is local
 configuration leaking into a public artifact — not a secret, but real, unnecessary, machine-specific
 information about where the code happened to be built, and precisely what deterministic builds exist
 to strip. The fix was already wired but not being triggered: `src/Directory.Build.props` sets
@@ -62,7 +68,7 @@ assumed to still hold just because `0.1.0` passed.
 | 5, 10 | Contents, no Demo API | Identical file set to `0.1.0` — nuspec, README, LICENSE, `lib/net10.0/{dll,xml}`, manifest files only |
 | 6, 8 | Dependencies, version | Core's 5 dependencies unchanged; AspNetCore's dependency on the core package correctly reads `1.0.0`, not a stale `0.1.0` |
 | 7 | README/metadata | Unchanged content; `RepositoryUrl` now points at the real repo (see below) |
-| 9 | No secrets/local paths | Clean — with one deliberate false-positive worth naming: the DLLs legitimately contain `https://github.com/dharvi-simform/Simform.Data.Auditing` in the `RepositoryUrl` assembly attribute, which matches a "dharvi" grep pattern but is the intended, accurate repository metadata, not a leak. Checked the actual matched text before concluding that, rather than trusting the grep alone. |
+| 9 | No secrets/local paths | Clean — with one deliberate false-positive worth naming: the DLLs legitimately contained the then-current repository URL (under the original maintainer's personal GitHub account) in the `RepositoryUrl` assembly attribute, which matches a developer-name grep pattern but was the intended, accurate repository metadata at the time, not a leak. Checked the actual matched text before concluding that, rather than trusting the grep alone. |
 
 Also re-ran the full `external-demo/` Create/Update/Delete walkthrough against the freshly packed
 `1.0.0` build via the local feed — see the updated results table in
@@ -164,7 +170,7 @@ dotnet nuget push <PACKAGE_PATH> --api-key <API_KEY> --source <SOURCE> [options]
 |---|---|
 | `<PACKAGE_PATH>` | Path to a `.nupkg`. Accepts a glob (`artifacts/*.nupkg`) to push several packages in one command — each still gets pushed as a separate NuGet operation. |
 | `--api-key` | The key from §12. Can also come from a previously-saved source (`dotnet nuget add source ... --username ... --password ...` style storage), but passing it explicitly at push time, from an environment variable, is the clearer and more auditable habit. |
-| `--source` | `https://api.nuget.org/v3/index.json` for the real nuget.org. **This is the one flag that most distinguishes "publishing for real" from every local-feed command used throughout this POC** — get it right. |
+| `--source` | `https://api.nuget.org/v3/index.json` for the real nuget.org. **This is the one flag that most distinguishes "publishing for real" from every local-feed command used throughout this repository** — get it right. |
 
 Useful additional flags:
 
@@ -177,7 +183,7 @@ Useful additional flags:
 
 **Symbol packages push automatically.** `dotnet nuget push` detects a matching `.snupkg` next to the
 `.nupkg` and pushes it to nuget.org's symbol server in the same operation — no separate command is
-needed for `Simform.Data.Auditing.1.0.0.snupkg`.
+needed for `Simform.Data.Auditing.3.0.0.snupkg`.
 
 ---
 
@@ -200,7 +206,7 @@ workflow against a real, external `PackageReference` consumer first (see
 
 ```xml
 <!-- Simform.Data.Auditing.ExternalDemo.Api.csproj -->
-<PackageReference Include="Simform.Data.Auditing" Version="2.0.0" />
+<PackageReference Include="Simform.Data.Auditing" Version="3.0.0" />
 ```
 
 **After publishing**, exactly one change, a removal rather than an addition:
@@ -217,7 +223,7 @@ workflow against a real, external `PackageReference` consumer first (see
 
 2. **Nothing changes in the `.csproj`.** The `PackageReference` line is already exactly what it
    would be against the published package — same id, same version syntax. `dotnet restore` simply
-   resolves `Simform.Data.Auditing 2.0.0` from nuget.org instead of the local folder feed.
+   resolves `Simform.Data.Auditing 3.0.0` from nuget.org instead of the local folder feed.
 
 ```bash
 cd Demo
@@ -226,7 +232,7 @@ dotnet restore
 ```
 
 Clearing the cache first matters here specifically because the local-feed version and the
-to-be-published version are the *same* (`2.0.0`) — without clearing it, `dotnet restore` would happily
+to-be-published version are the *same* (`3.0.0`) — without clearing it, `dotnet restore` would happily
 keep serving the cached copy from local packing rather than actually reaching nuget.org, and the
 demo would appear to work without ever proving the real download path. (A version bump before
 publishing would sidestep this entirely — restore would need to fetch the new version regardless of
@@ -284,6 +290,44 @@ Pushing Simform.Data.Auditing.2.0.0.snupkg ...  Your package was pushed.
 One package this time, not two — the point of the merge. Went through the same Unlisted →
 Published validation window as every prior release before becoming publicly resolvable.
 
+All of the above — `Simform.Data.Auditing` `0.1.0`, `1.0.0`, `2.0.0` and
+`Simform.Data.Auditing.AspNetCore` `0.1.0`, `1.0.0` — was pushed from a personal nuget.org account,
+through a trusted-publishing policy tied to the original maintainer's personal GitHub repository.
+Their package metadata permanently points at that original personal repository URL; nuget.org does
+not allow published metadata to be edited, only a version to be unlisted or deprecated. **Package
+ownership must be transferred to the Simform organization account on nuget.org** (add the
+organization as an owner from the package's **Manage owners** page, accept, then remove the personal
+account).
+
+### Publishing from the Simform organization
+
+[`.github/workflows/publish.yml`](../.github/workflows/publish.yml) no longer names any account. The
+nuget.org account that owns the package is an organization account, supplied through the GitHub
+repository variable **`NUGET_USER`** (Settings → Secrets and variables → Actions → Variables); the
+workflow's first step fails fast if it is unset. The trusted-publishing policy on nuget.org must be
+recreated under that organization account with:
+
+| Field | Value |
+|---|---|
+| Repository Owner | `dotnet-simformsolutions` |
+| Repository | `Automated-Data-Auditing-Compliance-Engine-for-EF-Core` |
+| Workflow File | `publish.yml` |
+| Environment | `staging` |
+| Packages | `Simform.Data.Auditing` (or the glob `Simform.Data.Auditing*`) |
+
+The old policy, tied to the personal repository, will not match tokens from the new one — the
+token exchange fails rather than publishing under the wrong identity.
+
+### The license, before anything else is published
+
+[`LICENSE`](../LICENSE) is still an MIT **placeholder** pending Simform legal sign-off. That
+decision is not a blank slate: `Simform.Data.Auditing` `0.1.0`, `1.0.0` and `2.0.0`, and
+`Simform.Data.Auditing.AspNetCore` `0.1.0` and `1.0.0`, are already live on nuget.org with `MIT` as
+their license expression, which means those versions have effectively been released under MIT —
+anyone who downloaded them received that grant. nuget.org only allows unlisting, not deletion, so
+**legal must be told this before the license decision is made**. See
+[`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md).
+
 ### `Simform.Data.Auditing.AspNetCore` going forward
 
 Merged into the core package at `2.0.0` (see `IMPLEMENTATION-NOTES.md` §12). No further versions
@@ -299,7 +343,7 @@ what the trusted-publishing workflow's `dotnet nuget push` step is equivalent to
 
 ```bash
 # Build the artifacts that will actually be published — CI=true matters, see the checklist above.
-cd /c/POC_2026
+cd <repo-root>
 CI=true dotnet build -c Release
 dotnet test -c Release --no-build
 CI=true dotnet pack -c Release -o artifacts

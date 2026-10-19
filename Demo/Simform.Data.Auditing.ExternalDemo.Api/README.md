@@ -78,7 +78,7 @@ from a request header — clearly documented as development/test tooling, not so
 deployment should register. Send:
 
 ```
-X-Dev-User: alice@simform.com
+X-Dev-User: alice@example.com
 X-Dev-Tenant: tenant-a     # optional
 ```
 
@@ -89,7 +89,7 @@ Omit the header entirely to simulate an unauthenticated request — the resultin
 ## Running it
 
 ```bash
-# From external-demo/, once (or after changing the package source):
+# From Demo/, once (or after changing the package source):
 dotnet tool restore
 dotnet restore
 
@@ -98,9 +98,9 @@ dotnet run --project Simform.Data.Auditing.ExternalDemo.Api
 ```
 
 Opens Swagger UI at `http://localhost:5220/swagger` (the launch profile's default). The connection
-string in `appsettings.json` targets `SF-LAP-1369\SQLEXPRESS`, database
-`SimformAuditingExternalDemo` — a different database from the in-repo `samples/` demo, so the two
-never collide.
+string in `appsettings.json` targets SQL Server LocalDB, `(localdb)\MSSQLLocalDB`, database
+`SimformAuditingExternalDemo`. To use another instance, override it without editing the file, for
+example `ConnectionStrings__Hr="Server=.\SQLEXPRESS;Database=SimformAuditingExternalDemo;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True"`.
 
 If the package changes, repack it at the repository root (`dotnet pack -c Release -o artifacts`)
 before restoring here — see the note on NuGet caching below.
@@ -108,7 +108,7 @@ before restoring here — see the note on NuGet caching below.
 ## The seven-point walkthrough
 
 ```bash
-H='-H Content-Type:application/json -H X-Dev-User:alice@simform.com -H X-Correlation-ID:walkthrough-1'
+H='-H Content-Type:application/json -H X-Dev-User:alice@example.com -H X-Correlation-ID:walkthrough-1'
 
 # Setup
 DEPT=$(curl -s -X POST $H http://localhost:5220/api/departments -d '{"name":"Engineering"}')
@@ -130,7 +130,7 @@ curl -s -X DELETE $H "http://localhost:5220/api/employees/$EMP_ID"
 curl -s "http://localhost:5220/api/audits?correlationId=walkthrough-1&take=20"
 
 # 7 — Multiple changes in one request share a CorrelationId: three employees, one SaveChangesAsync
-curl -s -X POST -H Content-Type:application/json -H X-Dev-User:bob@simform.com -H X-Correlation-ID:walkthrough-batch \
+curl -s -X POST -H Content-Type:application/json -H X-Dev-User:bob@example.com -H X-Correlation-ID:walkthrough-batch \
   http://localhost:5220/api/employees/batch \
   -d "{\"employees\":[{\"employeeNumber\":\"E-200\",\"firstName\":\"A\",\"lastName\":\"One\",\"email\":\"a1@acme.test\",\"salary\":50000,\"departmentId\":$DEPT_ID},{\"employeeNumber\":\"E-201\",\"firstName\":\"B\",\"lastName\":\"Two\",\"email\":\"b2@acme.test\",\"salary\":51000,\"departmentId\":$DEPT_ID}]}"
 

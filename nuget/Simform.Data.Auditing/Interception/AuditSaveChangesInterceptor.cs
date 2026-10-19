@@ -103,7 +103,15 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
         if (TryBeginCapture(eventData.Context, out var context, out var buffer))
         {
-            buffer.Lease = _transactionStrategy.EnsureTransaction(context);
+            try
+            {
+                buffer.Lease = _transactionStrategy.EnsureTransaction(context);
+            }
+            catch
+            {
+                Abandon(context, buffer);
+                throw;
+            }
         }
 
         return result;
@@ -119,9 +127,17 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
         if (TryBeginCapture(eventData.Context, out var context, out var buffer))
         {
-            buffer.Lease = await _transactionStrategy
-                .EnsureTransactionAsync(context, cancellationToken)
-                .ConfigureAwait(false);
+            try
+            {
+                buffer.Lease = await _transactionStrategy
+                    .EnsureTransactionAsync(context, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                await AbandonAsync(context, buffer).ConfigureAwait(false);
+                throw;
+            }
         }
 
         return result;
@@ -135,33 +151,81 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         ArgumentNullException.ThrowIfNull(eventData);
 
         var context = eventData.Context;
-        if (context is null || !Buffers.TryGetValue(context, out var buffer))
+        if (context is null || !TryTakeBuffer(context, out var buffer))
         {
             return result;
         }
 
-        Buffers.Remove(context);
-
-        var records = MaterializeRecords(buffer);
-        if (records.Count == 0)
-        {
-            CompleteWithoutAudit(buffer);
-            return result;
-        }
-
+        var committed = false;
+        Exception? writeFailure = null;
+        List<AuditEntry> records = [];
         try
         {
-            _sink.Write(records, new AuditWriteContext(context, buffer.Lease.IsTransactional));
-            buffer.Lease.Commit();
-            LogWritten(_logger, records.Count, buffer.CorrelationId);
-        }
-        catch (Exception ex) when (ShouldHandle(ex))
-        {
-            HandleWriteFailure(context, buffer, records, ex);
+            records = MaterializeRecords(buffer);
+
+            if (records.Count > 0)
+            {
+                try
+                {
+                    _sink.Write(records, new AuditWriteContext(context, buffer.Lease.IsTransactional));
+                }
+                catch (Exception ex) when (ShouldHandle(ex))
+                {
+                    writeFailure = ex;
+                }
+            }
+
+            if (writeFailure is not null && _options.FailureMode == AuditFailureMode.FailClosed)
+            {
+                LogFailedClosed(_logger, records.Count, writeFailure);
+                throw new AuditWriteException(FailClosedMessage, writeFailure);
+            }
+
+            try
+            {
+                buffer.Lease.Commit();
+                committed = true;
+            }
+            catch (Exception ex) when (IsFailOpenWithRecords(records) && ShouldHandle(ex))
+            {
+                // The commit outcome is unknown — a dropped connection can fail a commit that the
+                // server completed — so the records go to the handler rather than nowhere.
+                LogCommitFailedOpen(_logger, records.Count, ex);
+                _failureHandler!.OnAuditFailedAsync(records, ex, CancellationToken.None)
+                    .AsTask()
+                    .GetAwaiter()
+                    .GetResult();
+                throw;
+            }
+
+            if (writeFailure is not null)
+            {
+                LogFailedOpen(_logger, records.Count, writeFailure);
+                _failureHandler!.OnAuditFailedAsync(records, writeFailure, CancellationToken.None)
+                    .AsTask()
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            else if (records.Count > 0)
+            {
+                LogWritten(_logger, records.Count, buffer.CorrelationId);
+            }
         }
         finally
         {
-            buffer.Lease.Dispose();
+            if (!committed)
+            {
+                LogRollbackFailure(RollbackQuietly(buffer.Lease));
+                DiscardUnpersistedChanges(buffer);
+            }
+
+            if (!committed || writeFailure is not null)
+            {
+                DetachRecords(context, records);
+            }
+
+            DisposeQuietly(buffer.Lease);
+            context.SaveChangesFailed -= OnContextSaveChangesFailed;
         }
 
         return result;
@@ -176,57 +240,110 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         ArgumentNullException.ThrowIfNull(eventData);
 
         var context = eventData.Context;
-        if (context is null || !Buffers.TryGetValue(context, out var buffer))
+        if (context is null || !TryTakeBuffer(context, out var buffer))
         {
             return result;
         }
 
-        Buffers.Remove(context);
-
-        var records = MaterializeRecords(buffer);
-        if (records.Count == 0)
-        {
-            await CompleteWithoutAuditAsync(buffer, cancellationToken).ConfigureAwait(false);
-            return result;
-        }
-
+        var committed = false;
+        Exception? writeFailure = null;
+        List<AuditEntry> records = [];
         try
         {
-            await _sink
-                .WriteAsync(records, new AuditWriteContext(context, buffer.Lease.IsTransactional), cancellationToken)
-                .ConfigureAwait(false);
+            records = MaterializeRecords(buffer);
 
-            await buffer.Lease.CommitAsync(cancellationToken).ConfigureAwait(false);
-            LogWritten(_logger, records.Count, buffer.CorrelationId);
-        }
-        catch (Exception ex) when (ShouldHandle(ex))
-        {
-            await HandleWriteFailureAsync(context, buffer, records, ex, cancellationToken).ConfigureAwait(false);
+            if (records.Count > 0)
+            {
+                try
+                {
+                    await _sink
+                        .WriteAsync(records, new AuditWriteContext(context, buffer.Lease.IsTransactional), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ShouldHandle(ex))
+                {
+                    writeFailure = ex;
+                }
+            }
+
+            if (writeFailure is not null && _options.FailureMode == AuditFailureMode.FailClosed)
+            {
+                LogFailedClosed(_logger, records.Count, writeFailure);
+                throw new AuditWriteException(FailClosedMessage, writeFailure);
+            }
+
+            try
+            {
+                await buffer.Lease.CommitAsync(cancellationToken).ConfigureAwait(false);
+                committed = true;
+            }
+            catch (Exception ex) when (IsFailOpenWithRecords(records) && ShouldHandle(ex))
+            {
+                // The commit outcome is unknown — a dropped connection can fail a commit that the
+                // server completed — so the records go to the handler rather than nowhere.
+                LogCommitFailedOpen(_logger, records.Count, ex);
+                await _failureHandler!.OnAuditFailedAsync(records, ex, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+
+            if (writeFailure is not null)
+            {
+                // Fail-open must not take the business write down with the audit write, so the
+                // transaction was committed above rather than rolled back.
+                LogFailedOpen(_logger, records.Count, writeFailure);
+                await _failureHandler!.OnAuditFailedAsync(records, writeFailure, cancellationToken).ConfigureAwait(false);
+            }
+            else if (records.Count > 0)
+            {
+                LogWritten(_logger, records.Count, buffer.CorrelationId);
+            }
         }
         finally
         {
-            await buffer.Lease.DisposeAsync().ConfigureAwait(false);
+            if (!committed)
+            {
+                // CancellationToken.None: the caller's token may be the reason we are here, and a
+                // rollback that is itself cancelled would leave the transaction open.
+                LogRollbackFailure(await RollbackQuietlyAsync(buffer.Lease).ConfigureAwait(false));
+                DiscardUnpersistedChanges(buffer);
+            }
+
+            if (!committed || writeFailure is not null)
+            {
+                DetachRecords(context, records);
+            }
+
+            await DisposeQuietlyAsync(buffer.Lease).ConfigureAwait(false);
+            context.SaveChangesFailed -= OnContextSaveChangesFailed;
         }
 
         return result;
     }
 
     // ---------------------------------------------------------------- failure path
+    //
+    // EF reports a failed save through three different routes, and every one of them has to release
+    // the transaction opened in phase one. Missing one leaves that transaction open on the context,
+    // and the next save then sees "the caller owns a transaction", writes into it, and never commits.
+    //
+    //   * SaveChangesFailed  — most exceptions.
+    //   * SaveChangesCanceled — cancellation, which does not raise SaveChangesFailed.
+    //   * DbContext.SaveChangesFailed event — DbUpdateConcurrencyException, which raises neither of
+    //     the above. ThrowingConcurrencyException is not usable for this: another interceptor may
+    //     suppress the exception, in which case the save carries on to SavedChanges and still needs
+    //     its transaction.
+    //
+    // TryBeginCapture also releases any buffer still registered for the context, as a backstop.
 
     /// <inheritdoc />
     public override void SaveChangesFailed(DbContextErrorEventData eventData)
     {
         ArgumentNullException.ThrowIfNull(eventData);
 
-        var context = eventData.Context;
-        if (context is null || !Buffers.TryGetValue(context, out var buffer))
+        if (eventData.Context is { } context && TryTakeBuffer(context, out var buffer))
         {
-            return;
+            Abandon(context, buffer);
         }
-
-        Buffers.Remove(context);
-        buffer.Lease.Rollback();
-        buffer.Lease.Dispose();
     }
 
     /// <inheritdoc />
@@ -236,15 +353,75 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
     {
         ArgumentNullException.ThrowIfNull(eventData);
 
-        var context = eventData.Context;
-        if (context is null || !Buffers.TryGetValue(context, out var buffer))
+        if (eventData.Context is { } context && TryTakeBuffer(context, out var buffer))
         {
-            return;
+            await AbandonAsync(context, buffer).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void SaveChangesCanceled(DbContextEventData eventData)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+
+        if (eventData.Context is { } context && TryTakeBuffer(context, out var buffer))
+        {
+            Abandon(context, buffer);
+        }
+    }
+
+    /// <inheritdoc />
+    public override async Task SaveChangesCanceledAsync(
+        DbContextEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+
+        if (eventData.Context is { } context && TryTakeBuffer(context, out var buffer))
+        {
+            await AbandonAsync(context, buffer).ConfigureAwait(false);
+        }
+    }
+
+    // Static so that the subscription never keeps a scoped interceptor alive through a pooled context.
+    private static void OnContextSaveChangesFailed(object? sender, SaveChangesFailedEventArgs e)
+    {
+        if (sender is DbContext context && TryTakeBuffer(context, out var buffer))
+        {
+            Abandon(context, buffer);
+        }
+    }
+
+    private static bool TryTakeBuffer(DbContext context, [NotNullWhen(true)] out AuditCaptureBuffer? buffer)
+    {
+        if (!Buffers.TryGetValue(context, out buffer))
+        {
+            return false;
         }
 
         Buffers.Remove(context);
-        await buffer.Lease.RollbackAsync(cancellationToken).ConfigureAwait(false);
-        await buffer.Lease.DisposeAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Releases a save that failed before <c>SavedChanges</c>. EF has not accepted any changes in
+    /// that case, so the change tracker still agrees with the database once the transaction is
+    /// rolled back.
+    /// </summary>
+    private static void Abandon(DbContext context, AuditCaptureBuffer buffer)
+    {
+        Buffers.Remove(context);
+        context.SaveChangesFailed -= OnContextSaveChangesFailed;
+        _ = RollbackQuietly(buffer.Lease);
+        DisposeQuietly(buffer.Lease);
+    }
+
+    private static async ValueTask AbandonAsync(DbContext context, AuditCaptureBuffer buffer)
+    {
+        Buffers.Remove(context);
+        context.SaveChangesFailed -= OnContextSaveChangesFailed;
+        _ = await RollbackQuietlyAsync(buffer.Lease).ConfigureAwait(false);
+        await DisposeQuietlyAsync(buffer.Lease).ConfigureAwait(false);
     }
 
     // ---------------------------------------------------------------- capture
@@ -257,7 +434,19 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         resolvedContext = null;
         buffer = null;
 
-        if (context is null || !_options.Enabled || AuditSuppressionScope.IsSuppressed)
+        if (context is null)
+        {
+            return false;
+        }
+
+        // A buffer still registered here belongs to an earlier save whose completion was never
+        // reported. Its transaction must not be inherited by this save as if the caller owned it.
+        if (TryTakeBuffer(context, out var stale))
+        {
+            Abandon(context, stale);
+        }
+
+        if (!_options.Enabled || AuditSuppressionScope.IsSuppressed)
         {
             return false;
         }
@@ -271,6 +460,8 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         }
 
         Buffers.AddOrUpdate(context, captured);
+        context.SaveChangesFailed -= OnContextSaveChangesFailed;
+        context.SaveChangesFailed += OnContextSaveChangesFailed;
         resolvedContext = context;
         buffer = captured;
         return true;
@@ -292,6 +483,8 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
             {
                 continue;
             }
+
+            buffer.SavedEntries.Add((entry, entry.State));
 
             var plan = _planCache.GetPlan(entry.Metadata);
             if (!plan.IsAudited)
@@ -571,7 +764,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
             }
         }
 
-        return false;
+        return EntitySnapshotBuilder.HasChangedComplexValues(entry, plan);
     }
 
     // ---------------------------------------------------------------- materialize
@@ -652,66 +845,95 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
     private static bool ShouldHandle(Exception ex) => ex is not OperationCanceledException;
 
-    private static void CompleteWithoutAudit(AuditCaptureBuffer buffer)
-    {
-        buffer.Lease.Commit();
-        buffer.Lease.Dispose();
-    }
+    private bool IsFailOpenWithRecords(List<AuditEntry> records) =>
+        _options.FailureMode == AuditFailureMode.FailOpen && records.Count > 0;
 
-    private static async ValueTask CompleteWithoutAuditAsync(
-        AuditCaptureBuffer buffer,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Detaches entries whose changes EF accepted but the database does not hold, because the
+    /// transaction was rolled back after <c>SavedChanges</c> began.
+    /// </summary>
+    /// <remarks>
+    /// An Added entity would otherwise sit in the tracker as Unchanged, a Modified one would carry
+    /// values the database never received, and a later save would build on both. Detaching is the
+    /// only honest repair: the next query reloads what the database actually holds. Entries still in
+    /// their pre-save state — a save made with <c>acceptAllChangesOnSuccess: false</c> — are left
+    /// alone, because they still describe pending changes, which is exactly what they are.
+    /// </remarks>
+    private static void DiscardUnpersistedChanges(AuditCaptureBuffer buffer)
     {
-        await buffer.Lease.CommitAsync(cancellationToken).ConfigureAwait(false);
-        await buffer.Lease.DisposeAsync().ConfigureAwait(false);
-    }
-
-    private void HandleWriteFailure(
-        DbContext context,
-        AuditCaptureBuffer buffer,
-        List<AuditEntry> records,
-        Exception ex)
-    {
-        if (_options.FailureMode == AuditFailureMode.FailClosed)
+        foreach (var (entry, state) in buffer.SavedEntries)
         {
-            LogFailedClosed(_logger, records.Count, ex);
-            buffer.Lease.Rollback();
-            throw new AuditWriteException(FailClosedMessage, ex);
+            if (entry.State != state && entry.State != EntityState.Detached)
+            {
+                entry.State = EntityState.Detached;
+            }
         }
-
-        DetachFailedRecords(context, records);
-        LogFailedOpen(_logger, records.Count, ex);
-        buffer.Lease.Commit();
-        _failureHandler!.OnAuditFailedAsync(records, ex, CancellationToken.None)
-            .AsTask()
-            .GetAwaiter()
-            .GetResult();
     }
 
-    private async ValueTask HandleWriteFailureAsync(
-        DbContext context,
-        AuditCaptureBuffer buffer,
-        List<AuditEntry> records,
-        Exception ex,
-        CancellationToken cancellationToken)
+    private static Exception? RollbackQuietly(AuditTransactionLease lease)
     {
-        if (_options.FailureMode == AuditFailureMode.FailClosed)
+        try
         {
-            LogFailedClosed(_logger, records.Count, ex);
-            await buffer.Lease.RollbackAsync(cancellationToken).ConfigureAwait(false);
-            throw new AuditWriteException(FailClosedMessage, ex);
+            lease.Rollback();
+            return null;
         }
-
-        // Fail-open must not take the business write down with the audit write, so the failed audit
-        // rows are detached and the transaction is committed rather than rolled back.
-        DetachFailedRecords(context, records);
-        LogFailedOpen(_logger, records.Count, ex);
-        await buffer.Lease.CommitAsync(cancellationToken).ConfigureAwait(false);
-        await _failureHandler!.OnAuditFailedAsync(records, ex, cancellationToken).ConfigureAwait(false);
+        catch (Exception ex)
+        {
+            // Already on a failure path: a rollback failure must not replace the original exception.
+            // Disposing the transaction afterwards still releases it.
+            return ex;
+        }
     }
 
-    private static void DetachFailedRecords(DbContext context, List<AuditEntry> records)
+    private static async ValueTask<Exception?> RollbackQuietlyAsync(AuditTransactionLease lease)
     {
+        try
+        {
+            await lease.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+    }
+
+    private static void DisposeQuietly(AuditTransactionLease lease)
+    {
+        try
+        {
+            lease.Dispose();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // The connection is already gone; there is nothing left to release.
+        }
+    }
+
+    private static async ValueTask DisposeQuietlyAsync(AuditTransactionLease lease)
+    {
+        try
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // The connection is already gone; there is nothing left to release.
+        }
+    }
+
+    private void LogRollbackFailure(Exception? failure)
+    {
+        if (failure is not null)
+        {
+            LogRollbackFailed(_logger, failure);
+        }
+    }
+
+    private static void DetachRecords(DbContext context, List<AuditEntry> records)
+    {
+        // The default sink detaches its own rows. A custom sink that tracks rows through the context
+        // may not, and a row left Added would be inserted by the next save.
         foreach (var record in records)
         {
             var entry = context.Entry(record);
@@ -752,4 +974,18 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         Message = "Owned entity {EntityType} changed but its owner could not be located in the change "
             + "tracker, so the change was not audited.")]
     private static partial void LogOwnerNotFound(ILogger logger, string entityType);
+
+    [LoggerMessage(
+        EventId = 1104,
+        Level = LogLevel.Error,
+        Message = "Committing the change and its {Count} audit record(s) failed (fail-open); the "
+            + "outcome of the commit is unknown. The records were handed to the configured failure "
+            + "handler and the exception is rethrown.")]
+    private static partial void LogCommitFailedOpen(ILogger logger, int count, Exception exception);
+
+    [LoggerMessage(
+        EventId = 1105,
+        Level = LogLevel.Warning,
+        Message = "Rolling back the audited transaction failed. It is disposed regardless.")]
+    private static partial void LogRollbackFailed(ILogger logger, Exception exception);
 }

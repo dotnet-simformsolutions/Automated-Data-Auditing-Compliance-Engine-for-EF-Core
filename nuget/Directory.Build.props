@@ -11,31 +11,25 @@
     <Copyright>Copyright (c) Simform Solutions</Copyright>
 
     <!--
-      PLACEHOLDER — not a finalized legal decision. MIT lets the POC pack and install cleanly (a
-      package with no license information at all draws its own NuGet warning), but the real license
-      for Simform.Data.Auditing must be chosen by Simform's legal/engineering leadership before any
-      publish outside this POC. Update this — and LICENSE at the repository root — when that
-      decision is made.
+      PENDING LEGAL SIGN-OFF — see LICENSE and docs/RELEASE-CHECKLIST.md. Simform legal/leadership
+      must approve the license before the repository is made public or another version is
+      published. Note that versions up to 2.0.0 are already on nuget.org with MIT in their metadata,
+      and nuget.org only allows unlisting, not deletion. Update this and LICENSE together.
     -->
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
 
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>efcore;entity-framework;audit;auditing;audit-trail;interceptor</PackageTags>
 
-    <!-- 2.0.0: Simform.Data.Auditing.AspNetCore merged into this package (see
-         IMPLEMENTATION-NOTES.md). Major bump because the dependency footprint changed for
-         existing consumers — a FrameworkReference to Microsoft.AspNetCore.App is now unconditional,
-         where 1.0.0 had none. -->
-    <VersionPrefix>2.0.0</VersionPrefix>
+    <!-- 3.0.0: sensitive-name masking is on by default, which changes what existing consumers'
+         audit rows contain, so this is a major bump. Also: transaction-lifecycle, fail-open/closed,
+         complex-type and bulk-operation fixes (see IMPLEMENTATION-NOTES.md).
+         2.0.0: Simform.Data.Auditing.AspNetCore merged into this package. -->
+    <VersionPrefix>3.0.0</VersionPrefix>
 
-    <!--
-      The real repository this package builds from: https://github.com/dharvi-simform/Simform.Data.Auditing.
-      Currently PRIVATE, so the link 404s for anyone without access — still more honest than the
-      earlier guessed "simform-solutions" org, which was never verified to exist. Move this to a
-      Simform-owned org and make it public before treating PackageProjectUrl as something an
-      installer can actually follow.
-    -->
-    <RepositoryUrl>https://github.com/dharvi-simform/Simform.Data.Auditing</RepositoryUrl>
+    <!-- The Simform-owned repository. Keep in sync with the absolute links in README.md, which is
+         also the nuget.org package page, and with the trusted-publishing policy on nuget.org. -->
+    <RepositoryUrl>https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
 
@@ -48,23 +42,13 @@
     <!--
       Packs the repository-root README, not a separate per-project copy — one file serves both the
       GitHub repo homepage and the nuget.org package page, so the two can never drift apart. Every
-      *text* link inside it (to docs/*.md, source folders, etc.) is an absolute GitHub URL rather
-      than a repo-relative path, because the nuget.org page serves only what is packed, not the
-      rest of the repository, so a relative text link would 404 there.
-
-      Images are the opposite: they use repo-relative src paths (docs/images/...), and those image
-      files are packed alongside README.md below at the same relative path. An absolute
-      raw.githubusercontent.com <img> src was tried first and reverted — it only resolves for an
-      authenticated GitHub session, so it rendered as a broken image/bare link in any unauthenticated
-      viewer (a local Markdown preview, a logged-out browser) for as long as this repository stays
-      private, which defeated the purpose. A packed relative image has no such dependency: it
-      renders in a local preview (reads the file straight off disk), on GitHub (resolves against the
-      repo tree), and on nuget.org (NuGet supports packing README-referenced images directly into
-      the .nupkg) — all without caring whether the repository is public.
+      link inside it is an absolute GitHub URL rather than a repo-relative path, because the nuget.org
+      page serves only what is packed, not the rest of the repository. If images are added to the
+      README again, pack them alongside it at the same relative path, and use example.com data only:
+      whatever is packed is public and permanent on nuget.org.
     -->
     <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildThisFileDirectory)../README.md')" />
     <None Include="$(MSBuildThisFileDirectory)../LICENSE" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildThisFileDirectory)../LICENSE')" />
-    <None Include="$(MSBuildThisFileDirectory)../docs/images/*.png" Pack="true" PackagePath="docs/images/" />
   </ItemGroup>
 
 </Project>

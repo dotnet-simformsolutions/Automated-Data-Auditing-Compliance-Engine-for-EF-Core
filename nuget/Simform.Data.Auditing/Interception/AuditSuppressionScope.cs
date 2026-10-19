@@ -5,13 +5,14 @@ namespace Simform.Data.Auditing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The default sink writes audit rows through the same <see cref="Microsoft.EntityFrameworkCore.DbContext"/>
-/// that is being audited, so that they enlist in the same transaction without needing a second
-/// connection. That nested save would otherwise pass straight back through the interceptor.
+/// Saves made inside the scope, and audited bulk operations, produce no audit records. Use it for
+/// maintenance work that is deliberately unaudited, such as a data migration or a custom
+/// <see cref="IAuditSink"/> that saves through the audited context.
 /// </para>
 /// <para>
-/// This is the second line of defence. The first is structural: audit record types are excluded
-/// from auditing when their plan is built, so even an unguarded save produces nothing.
+/// The default sink does not need it: it writes the audit rows without going through
+/// <c>SaveChanges</c>, and audit record types are excluded from auditing when their plan is built
+/// anyway.
 /// </para>
 /// </remarks>
 public sealed class AuditSuppressionScope : IDisposable

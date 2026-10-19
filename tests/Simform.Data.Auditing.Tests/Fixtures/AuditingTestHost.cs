@@ -29,7 +29,8 @@ internal sealed class AuditingTestHost : IAsyncDisposable
 
     public static async Task<AuditingTestHost> CreateAsync(
         Action<AuditOptions>? configureAuditing = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<DbContextOptionsBuilder>? configureDbContext = null)
     {
         // The connection must stay open: closing it drops an in-memory SQLite database.
         var connection = new SqliteConnection("DataSource=:memory:");
@@ -51,9 +52,15 @@ internal sealed class AuditingTestHost : IAsyncDisposable
 
         configureServices?.Invoke(services);
 
-        services.AddDbContext<TestDbContext>((sp, options) => options
-            .UseSqlite(connection)
-            .AddSimformAuditing(sp));
+        services.AddDbContext<TestDbContext>((sp, options) =>
+        {
+            options
+                .UseSqlite(connection)
+                .AddSimformAuditing(sp);
+
+            // Added after auditing, so test interceptors run after the auditing interceptor.
+            configureDbContext?.Invoke(options);
+        });
 
         var provider = services.BuildServiceProvider();
 

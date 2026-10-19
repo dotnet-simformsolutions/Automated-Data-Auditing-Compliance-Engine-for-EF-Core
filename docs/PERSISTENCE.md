@@ -132,13 +132,26 @@ Without the split, an inserted row's audit entry would record `EntityId = 0`.
 
 ### The default sink
 
-`DbContextAuditSink` adds the entries to the **same `DbContext`** that is being audited and calls
-`SaveChangesAsync` again, inside an `AuditSuppressionScope`.
+`DbContextAuditSink` adds the entries to the **same `DbContext`** that is being audited and hands
+exactly those entries to EF's provider-level `IDatabase.SaveChanges(IList<IUpdateEntry>)`, inside the
+same transaction — then detaches them again, whatever the outcome. It does **not** call a nested
+`SaveChanges()` (it did before 3.0.0).
 
 Using the same context is what makes the audit write land in the already-open transaction with no
-second connection, no distributed transaction, and no dependency on relational APIs. The nested save
-cannot recurse for two independent reasons: `AuditEntry` is excluded when its plan is built, so even
-an unguarded save produces nothing, and the suppression scope short-circuits the interceptor anyway.
+second connection, no distributed transaction, and no dependency on relational APIs. Writing through
+`IDatabase` rather than `SaveChanges()` is what keeps the write to *only* the audit rows:
+
+- A nested `SaveChanges()` saves everything the context tracks. With
+  `SaveChanges(acceptAllChangesOnSuccess: false)` that re-ran the business changes; from
+  `AuditedBulkOperations` it persisted any unrelated pending edits — unaudited. Neither happens now.
+- No `SaveChanges` interceptor runs for the audit write, so recursion is impossible by construction
+  (`AuditEntry` is also excluded when its plan is built). `AuditSuppressionScope` is no longer needed
+  by the sink; it remains public for applications that want to suppress auditing themselves.
+- Audit rows are not left tracked. A row left `Added` after a failure would otherwise be inserted by
+  the application's next `SaveChanges`, recording a change that never happened.
+
+Reaching the update entry behind an `EntityEntry` uses an EF Core internal API (`EF1001`), so the sink
+is pinned to EF Core 10 and must be re-verified on each EF major version.
 
 Replace it with `AddSimformAuditing(...).WithSink<T>()` to write somewhere else — a separate audit
 database, a queue, a file. Note what that costs before doing it: a sink on a different connection
@@ -184,6 +197,17 @@ the worst way to lose it.
 
 So the business write and its audit entries commit together or not at all.
 
+**The interceptor-owned transaction is released on every exit path.** Before 3.0.0 two paths leaked
+it: a `DbUpdateConcurrencyException` (EF raises only `ThrowingConcurrencyException` and the
+`DbContext.SaveChangesFailed` *event* there, not the `SaveChangesFailed` interceptor method), and a
+cancellation (EF raises `SaveChangesCanceled`, not `SaveChangesFailed`). The leaked transaction then
+looked caller-owned, so the next save on the same context silently never committed. It is now
+released from `SaveChangesFailed`, `SaveChangesCanceled`, a per-save subscription to the
+`DbContext.SaveChangesFailed` event, and — as a backstop — at the start of the next save if a stale
+buffer is still present. `ThrowingConcurrencyException` is deliberately not used: another interceptor
+may suppress the exception and let the save continue. Rollbacks on failure paths use
+`CancellationToken.None` and never mask the original exception.
+
 ### Two constraints worth knowing before you hit them
 
 **Retrying execution strategies.** With SQL Server's `EnableRetryOnFailure`, a manually-opened
@@ -204,7 +228,13 @@ await strategy.ExecuteAsync(async () =>
 
 **Set-based operations.** `ExecuteUpdate`, `ExecuteDelete` and raw SQL never reach `SaveChanges`, so
 no interceptor sees them. Use `AuditedBulkOperations`, which wraps the read, the operation and the
-audit write in one transaction.
+audit write in one transaction. The DML is restricted to exactly the primary keys that were read
+(ANDed with your predicate, in chunks), and if the affected count differs from the audited count it
+throws `AuditConcurrencyException` and nothing is kept — rolled back if the package owns the
+transaction; roll back yourself otherwise. A caller's transaction is used as found, so for strict
+protection against stale old values run it inside your own `RepeatableRead`/`Serializable`
+transaction. A targeted row tracked with unsaved edits is refused (`InvalidOperationException`);
+rows tracked without changes are reloaded before capture.
 
 ---
 
@@ -217,10 +247,22 @@ with it. This is the right default because a missing audit row is a compliance g
 months later, when nobody can reconstruct what happened, whereas a failed request surfaces in
 seconds and gets fixed.
 
+By the time the audit write fails, EF has already accepted the business changes into the change
+tracker. So on this path — and on any path where the transaction is not committed after EF has
+accepted the changes — the package detaches the entries EF accepted, so the context no longer claims
+data the database does not hold, and detaches any audit rows a sink left tracked, so a later
+`SaveChanges` cannot write audit records for a change that never happened. Entries still in their
+pre-save state (`acceptAllChangesOnSuccess: false`) are left pending. Even so, **discard the
+`DbContext` after an `AuditWriteException`** rather than reusing it.
+
 **`FailOpen`.** Detach the failed entries, **commit the business write**, log at `Error`, and hand
 the entries to `IAuditFailureHandler`. Note the deliberate asymmetry: fail-open commits rather than
 rolls back, because rolling back the interceptor-owned transaction would take the business write down
 with the audit write — the exact opposite of what fail-open means.
+
+If the **commit itself** throws — not just the audit write — the records are handed to
+`IAuditFailureHandler` too, because the commit outcome may be unknown (a dropped connection, say), and
+the commit exception is then rethrown. Before 3.0.0 the handler was never called on that path.
 
 `FailOpen` **requires** a registered `IAuditFailureHandler`; the pipeline refuses to start without
 one. Choosing to keep serving requests when the audit store is unavailable is a legitimate
@@ -269,7 +311,7 @@ them yourself — for example to make them filtered, columnstore, or partition-a
 
 ### Growth
 
-Audit tables outgrow the data they audit. Sized during the POC, deferred to production: monthly
+Audit tables outgrow the data they audit. Sized during initial development, deferred to production: monthly
 partitioning on `TimestampUtc`, a retention job, and archival to cold storage. `ChangedOnly`
 capture — the default for modified entities — is the single biggest reduction in stored bytes on
 wide tables, because an update to one column stores one column rather than forty.

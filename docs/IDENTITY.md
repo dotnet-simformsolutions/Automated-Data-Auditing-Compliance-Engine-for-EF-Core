@@ -266,7 +266,7 @@ builder.Services.AddSimformAuditingForAspNetCore(
     {
         o.SourceName = "MyApp.Api";
         o.FailureMode = AuditFailureMode.FailClosed;          // default; see ARCHITECTURE.md §13
-        o.SensitivePropertyNames.Add("Ssn");                   // on top of the built-in list
+        o.SensitivePropertyNames.Add("NationalId");            // on top of the default list
     },
     configureAspNetCore: o =>
     {

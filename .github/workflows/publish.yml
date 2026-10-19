@@ -13,12 +13,24 @@ permissions:
 jobs:
   build-test-pack-publish:
     runs-on: ubuntu-latest
-    # Must match the "Environment" field on the nuget.org trusted publishing policy exactly — the
-    # first real run failed with "Environment mismatch: expected 'staging', actual ''" because this
-    # was missing. GitHub creates the environment automatically on first use if it doesn't exist yet.
+    # Must match the "Environment" field on the nuget.org trusted publishing policy exactly — a
+    # missing environment fails the token exchange with "Environment mismatch: expected 'staging',
+    # actual ''". GitHub creates the environment automatically on first use if it doesn't exist yet.
     environment: staging
 
     steps:
+      # The nuget.org account that owns the package is an organization account, configured as the
+      # NUGET_USER repository (or environment) variable rather than hard-coded here, so publishing
+      # never depends on one person's account. Fail before doing any work if it is missing.
+      - name: Check publishing configuration
+        env:
+          NUGET_USER: ${{ vars.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::Set the NUGET_USER variable to the Simform organization's nuget.org account name (Settings > Secrets and variables > Actions > Variables). See docs/RELEASE-CHECKLIST.md."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -37,9 +49,9 @@ jobs:
         run: dotnet build -c Release --no-restore
 
       - name: Test
-        # Runs both tiers. The 13 SQL-Server integration tests skip themselves cleanly (with a
+        # Runs both tiers. The 13 SQL Server integration tests skip themselves cleanly (with a
         # stated reason, not a failure) since this runner has no SQL Server instance — see
-        # SqlServerFactAttribute / SqlServerAvailability in the test project. Only the 109 SQLite
+        # SqlServerFactAttribute / SqlServerAvailability in the test project. Only the 129 SQLite
         # in-memory tests actually execute here.
         run: dotnet test -c Release --no-build
 
@@ -49,13 +61,14 @@ jobs:
       # Trusted Publishing: exchanges a short-lived GitHub OIDC token for a temporary (~1 hour)
       # nuget.org API key. No long-lived secret is stored anywhere for this. The exchange only
       # succeeds if this repo, owner and workflow file exactly match the policy configured on
-      # nuget.org (Repository Owner: dharvi-simform, Repository: Simform.Data.Auditing,
-      # Workflow File: publish.yml).
+      # nuget.org by the owning organization account (Repository Owner: dotnet-simformsolutions,
+      # Repository: Automated-Data-Auditing-Compliance-Engine-for-EF-Core, Workflow File: publish.yml,
+      # Environment: staging).
       - name: NuGet login (OIDC -> temporary API key)
         uses: NuGet/login@v1
         id: login
         with:
-          user: dharvi-patel # nuget.org profile name (Package Owner on the trusted publishing policy)
+          user: ${{ vars.NUGET_USER }}
 
       - name: Push to NuGet.org
         run: >

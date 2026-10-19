@@ -59,6 +59,7 @@ public sealed partial class AuditPlanCache(
             IsAudited = true,
             KeyProperties = [.. key.Properties],
             Properties = BuildProperties(entityType),
+            ComplexProperties = BuildComplexProperties(entityType),
             OwnedReferences = BuildOwnedReferences(entityType),
             IsOwned = entityType.IsOwned(),
             IsOwnedCollectionMember = ownership?.PrincipalToDependent?.IsCollection == true,
@@ -102,12 +103,12 @@ public sealed partial class AuditPlanCache(
         return true;
     }
 
-    private List<AuditPropertyPlan> BuildProperties(IEntityType entityType)
+    private List<AuditPropertyPlan> BuildProperties(ITypeBase structuralType)
     {
         var plans = new List<AuditPropertyPlan>();
 
         // entry.Properties covers declared and shadow properties alike, so nothing needs reflection.
-        foreach (var property in entityType.GetProperties())
+        foreach (var property in structuralType.GetProperties())
         {
             if (property.IsShadowProperty() && !_options.IncludeShadowProperties && !property.IsPrimaryKey())
             {
@@ -121,12 +122,12 @@ public sealed partial class AuditPlanCache(
 
             if (!_options.IncludeDiscriminators
                 && !property.IsPrimaryKey()
-                && string.Equals(property.Name, entityType.FindDiscriminatorProperty()?.Name, StringComparison.Ordinal))
+                && string.Equals(property.Name, structuralType.FindDiscriminatorProperty()?.Name, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var behavior = IsIgnoredByConfiguration(entityType, property.Name)
+            var behavior = IsIgnoredByConfiguration(structuralType, property.Name)
                 ? AuditPropertyBehavior.Omit
                 : sensitivePolicy.Classify(property);
 
@@ -148,16 +149,79 @@ public sealed partial class AuditPlanCache(
         return plans;
     }
 
-    private static bool MatchesEntityType(string candidate, IEntityType entityType) =>
-        string.Equals(candidate, entityType.Name, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(candidate, entityType.ClrType.FullName, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(candidate, entityType.ClrType.Name, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Plans the complex properties (EF Core complex types) of an entity or complex type.
+    /// </summary>
+    /// <remarks>
+    /// Complex type members are ordinary <see cref="IProperty"/> instances, so they go through the
+    /// same sensitivity policy as entity properties. The complex property itself can also be
+    /// excluded or masked as a whole: by <c>[AuditIgnore]</c> / <c>[AuditMasked]</c> on the CLR
+    /// property, by name in <see cref="AuditOptions.IgnoredProperties"/> or
+    /// <see cref="AuditOptions.SensitivePropertyNames"/>, or by the model annotations.
+    /// </remarks>
+    private List<AuditComplexPropertyPlan> BuildComplexProperties(ITypeBase structuralType)
+    {
+        var plans = new List<AuditComplexPropertyPlan>();
+
+        foreach (var complexProperty in structuralType.GetComplexProperties())
+        {
+            var info = complexProperty.PropertyInfo;
+
+            if (complexProperty.FindAnnotation(AuditAnnotations.Excluded)?.Value is true
+                || info?.IsDefined(typeof(AuditIgnoreAttribute), inherit: true) == true
+                || IsIgnoredByConfiguration(structuralType, complexProperty.Name))
+            {
+                continue;
+            }
+
+            var masked = complexProperty.FindAnnotation(AuditAnnotations.Masked)?.Value is true
+                || info?.IsDefined(typeof(AuditMaskedAttribute), inherit: true) == true
+                || IsSensitiveName(complexProperty.Name);
+
+            if (masked && _options.SensitiveBehavior == SensitiveValueBehavior.Omit)
+            {
+                continue;
+            }
+
+            var properties = masked ? [] : BuildProperties(complexProperty.ComplexType);
+            var nested = masked ? [] : BuildComplexProperties(complexProperty.ComplexType);
+
+            // In opt-in mode every member may have been left out. Recording an empty object would
+            // only say "something changed here" without saying what, so drop the property instead.
+            if (!masked && properties.Count == 0 && nested.Count == 0)
+            {
+                continue;
+            }
+
+            plans.Add(new AuditComplexPropertyPlan(complexProperty, complexProperty.Name, masked, properties, nested));
+        }
+
+        return plans;
+    }
+
+    private bool IsSensitiveName(string name)
+    {
+        for (var i = 0; i < _options.SensitivePropertyNames.Count; i++)
+        {
+            if (string.Equals(_options.SensitivePropertyNames[i], name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesEntityType(string candidate, ITypeBase structuralType) =>
+        string.Equals(candidate, structuralType.Name, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(candidate, structuralType.ClrType.FullName, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(candidate, structuralType.ClrType.Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Matches a property against <see cref="AuditOptions.IgnoredProperties"/>, accepting either a
     /// bare name that applies to every type or an entity-qualified name that applies to one.
     /// </summary>
-    private bool IsIgnoredByConfiguration(IEntityType entityType, string propertyName)
+    private bool IsIgnoredByConfiguration(ITypeBase structuralType, string propertyName)
     {
         for (var i = 0; i < _options.IgnoredProperties.Count; i++)
         {
@@ -178,7 +242,7 @@ public sealed partial class AuditPlanCache(
             var name = entry[(separator + 1)..];
 
             if (string.Equals(name, propertyName, StringComparison.OrdinalIgnoreCase)
-                && MatchesEntityType(qualifier, entityType))
+                && MatchesEntityType(qualifier, structuralType))
             {
                 return true;
             }

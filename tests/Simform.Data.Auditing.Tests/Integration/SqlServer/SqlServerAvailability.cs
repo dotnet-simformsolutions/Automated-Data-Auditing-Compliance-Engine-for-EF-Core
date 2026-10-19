@@ -11,20 +11,19 @@ namespace Simform.Data.Auditing.Tests.Integration.SqlServer;
 /// brief asks for. It needs an actual SQL Server instance, which is not guaranteed to be present on
 /// every machine this suite runs on — <see cref="SqlServerFactAttribute"/> skips these tests with a
 /// clear reason rather than failing the whole run when one is not reachable, so the suite stays
-/// portable while still running for real wherever a server is present (which it is in this
-/// repository's own development and CI environment).
+/// portable while still running for real wherever a server is present. The GitHub Actions publish
+/// workflow has none, so there only the SQLite tier runs.
 /// </remarks>
 internal static class SqlServerAvailability
 {
     /// <summary>
-    /// The server instance these tests target. Overridable via the
-    /// <c>SIMFORM_AUDITING_TEST_SQLSERVER</c> environment variable for a different environment (CI,
-    /// a teammate's machine); defaults to the instance this repository was developed and verified
-    /// against.
+    /// The server instance these tests target. Defaults to SQL Server LocalDB, which ships with
+    /// Visual Studio; set the <c>SIMFORM_AUDITING_TEST_SQLSERVER</c> environment variable to use
+    /// another instance (CI, a full SQL Server, SQL Express — e.g. <c>.\SQLEXPRESS</c>).
     /// </summary>
     public static string ServerInstance { get; } =
         Environment.GetEnvironmentVariable("SIMFORM_AUDITING_TEST_SQLSERVER")
-        ?? @"SF-LAP-1369\SQLEXPRESS";
+        ?? @"(localdb)\MSSQLLocalDB";
 
     /// <summary>The dedicated database these tests own. Never shared with the demo applications.</summary>
     public const string DatabaseName = "SimformAuditingIntegrationTests";

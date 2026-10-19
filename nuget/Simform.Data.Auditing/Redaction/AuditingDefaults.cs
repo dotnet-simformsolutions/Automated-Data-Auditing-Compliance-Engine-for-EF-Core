@@ -1,9 +1,8 @@
 namespace Simform.Data.Auditing;
 
 /// <summary>
-/// Opt-in presets. Nothing here is applied automatically — see
-/// <see cref="AuditOptions.SensitivePropertyNames"/> for why the package never masks a property by
-/// name unless the application has explicitly asked it to.
+/// Presets. <see cref="CommonSensitivePropertyNames"/> is the default content of
+/// <see cref="AuditOptions.SensitivePropertyNames"/>.
 /// </summary>
 public static class AuditingDefaults
 {
@@ -12,11 +11,11 @@ public static class AuditingDefaults
     /// tokens and a few common PII fields.
     /// </summary>
     /// <remarks>
-    /// A starting point, not a guarantee — every application has its own sensitive properties this
-    /// list cannot know about (a custom <c>NationalId</c>, an internal <c>SecurityAnswer</c>, and so
-    /// on), which is exactly why <see cref="AuditOptions.SensitivePropertyNames"/> stays a plain,
-    /// editable list rather than a fixed enum. Add to it directly for anything specific to your
-    /// domain, alongside this preset — see <see cref="AuditingDefaultsExtensions.UseCommonSensitivePropertyNames"/>.
+    /// Masked by default. A starting point, not a guarantee — every application has its own sensitive
+    /// properties this list cannot know about (a custom <c>NationalId</c>, an internal
+    /// <c>SecurityAnswer</c>, and so on), which is exactly why
+    /// <see cref="AuditOptions.SensitivePropertyNames"/> stays a plain, editable list rather than a
+    /// fixed enum. Add to it for anything specific to your domain.
     /// </remarks>
     public static IReadOnlyList<string> CommonSensitivePropertyNames { get; } =
     [
@@ -36,12 +35,13 @@ public static class AuditingDefaultsExtensions
     /// <param name="options">The options to add to.</param>
     /// <returns>The same options, for chaining.</returns>
     /// <remarks>
-    /// The one-line opt-in the package deliberately does not do for you automatically:
+    /// These names are already in the list by default. This puts them back after the list has been
+    /// cleared or replaced, for example by assigning a new list:
     /// <code>
     /// services.AddSimformAuditing(o =>
     /// {
-    ///     o.UseCommonSensitivePropertyNames();
-    ///     o.SensitivePropertyNames.Add("NationalId");   // plus anything specific to your domain
+    ///     o.SensitivePropertyNames = ["NationalId"];
+    ///     o.UseCommonSensitivePropertyNames();   // keep the common secrets masked too
     /// });
     /// </code>
     /// </remarks>

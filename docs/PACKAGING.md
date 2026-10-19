@@ -21,7 +21,7 @@ covered in [`PUBLISHING.md`](PUBLISHING.md).)
 | | |
 |---|---|
 | Package ID | `Simform.Data.Auditing` |
-| Version | **`2.0.0`** — no prerelease suffix. Major, not minor: merging in the ASP.NET Core integration added an unconditional `FrameworkReference`, a dependency-footprint change existing `1.0.0` consumers on a non-web host wouldn't expect within the same major version. |
+| Version | **`3.0.0`** — no prerelease suffix. Major, not minor: `SensitivePropertyNames` now masks common secret names by default, so values a `2.0.0` consumer captured in clear are masked after upgrading (see [`IMPLEMENTATION-NOTES.md` §16](IMPLEMENTATION-NOTES.md)). The previous major bump, `2.0.0`, was for the same kind of reason: merging in the ASP.NET Core integration added an unconditional `FrameworkReference`, a dependency-footprint change existing `1.0.0` consumers on a non-web host wouldn't expect within the same major version. |
 | License | `MIT`, **placeholder** — see §2 |
 | Target framework | `net10.0` |
 
@@ -51,7 +51,7 @@ package page — confirmed with a `diff` between the working tree and the unzipp
 after every pack.
 
 This only works because the root README's internal links are all absolute GitHub URLs
-(`https://github.com/.../blob/master/...`) rather than repo-relative paths. A relative link resolves
+(`https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/blob/main/...`) rather than repo-relative paths. A relative link resolves
 fine when GitHub renders the file in place, but 404s from the nuget.org page, which serves only what
 is packed, not the rest of the repository — this is exactly the bug found and fixed at `1.0.0` (see
 [`IMPLEMENTATION-NOTES.md`](IMPLEMENTATION-NOTES.md)), recurring in a new form and closed the same
@@ -63,41 +63,42 @@ way: make the link absolute rather than relative.
   information at all is a NuGet warning in its own right) — it is **not** Simform's finalized
   choice. [`LICENSE`](../LICENSE) says so explicitly, in its first line, so nobody mistakes the
   placeholder for a decision. The real license needs sign-off from Simform's legal/engineering
-  leadership before anything here is published beyond this POC.
-- **Repository URL.** `https://github.com/dharvi-simform/Simform.Data.Auditing` — real, but private,
-  under a personal account rather than a Simform org. Update this once it has a permanent home.
+  leadership before the repository is made public. Note that the decision is not entirely open:
+  `Simform.Data.Auditing` `0.1.0`, `1.0.0` and `2.0.0`, and `Simform.Data.Auditing.AspNetCore`
+  `0.1.0` and `1.0.0`, are already live on nuget.org with `MIT` in their package metadata, so those
+  versions have effectively been released under MIT — see [`PUBLISHING.md`](PUBLISHING.md) and
+  [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md).
+- **Repository URL.** `https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core`, under the Simform
+  organization. The already-published versions still point at the original personal repository URL;
+  published nuget.org metadata cannot be changed, only unlisted or deprecated.
 
 ### Only what is required
 
 ```bash
-unzip -l artifacts/Simform.Data.Auditing.2.0.0.nupkg
+unzip -l artifacts/Simform.Data.Auditing.3.0.0.nupkg
 ```
 
 ```
-  Length  Name
-  ------  ----
-     515  _rels/.rels
-    1535  Simform.Data.Auditing.nuspec
-    1587  LICENSE
-   19697  README.md
-   40376  docs/images/audit-table-masked-salary.png
-   75105  docs/images/nuget-package-manager.png
-  101888  lib/net10.0/Simform.Data.Auditing.dll
-  119371  lib/net10.0/Simform.Data.Auditing.xml
-     722  [Content_Types].xml
-    1026  package/services/metadata/core-properties/....psmdcp
+  Name
+  ----
+  _rels/.rels
+  Simform.Data.Auditing.nuspec
+  LICENSE
+  README.md
+  lib/net10.0/Simform.Data.Auditing.dll
+  lib/net10.0/Simform.Data.Auditing.xml
+  [Content_Types].xml
+  package/services/metadata/core-properties/....psmdcp
 ```
 
-One `lib/net10.0` folder (the compiled DLL and its XML docs), the readme, the two screenshots the
-readme references by relative path, the license, and the manifest files NuGet itself requires — the
-images are packed specifically so the README renders the same way on nuget.org as it does on
-GitHub, rather than linking out to them. No test assemblies, no `obj/`/`bin/` debug cruft, no
+One `lib/net10.0` folder (the compiled DLL and its XML docs), the readme, the license, and the
+manifest files NuGet itself requires. No images, no test assemblies, no `obj/`/`bin/` debug cruft, no
 `.pdb` (that lives in the separate `.snupkg`).
 
 The dependency list is minimal — and it got smaller at `2.0.0`, for a real reason:
 
 ```bash
-unzip -p artifacts/Simform.Data.Auditing.2.0.0.nupkg Simform.Data.Auditing.nuspec | grep -E "dependency|frameworkReference"
+unzip -p artifacts/Simform.Data.Auditing.3.0.0.nupkg Simform.Data.Auditing.nuspec | grep -E "dependency|frameworkReference"
 ```
 
 ```xml
@@ -125,7 +126,7 @@ package at all. That is the whole trade-off §12 discusses.
 
 ## 3. The exact commands
 
-Run from the repository root (`C:\POC_2026`) unless noted otherwise.
+Run from the repository root unless noted otherwise.
 
 ### Build
 
@@ -146,10 +147,10 @@ dotnet test -c Release --no-build
 ```
 
 ```
-Passed!  - Failed: 0, Passed: 122, Skipped: 0, Total: 122
+Passed!  - Failed: 0, Passed: 142, Skipped: 0, Total: 142
 ```
 
-122 tests: 109 on SQLite in-memory (the provider-independence enforcement mechanism — see
+142 tests: 129 on SQLite in-memory (the provider-independence enforcement mechanism — see
 [`ARCHITECTURE.md`](ARCHITECTURE.md)) plus 13 integration tests re-run against real SQL Server,
 which skip cleanly rather than fail if no server is reachable (see
 [`IMPLEMENTATION-NOTES.md` §7](IMPLEMENTATION-NOTES.md)).
@@ -174,8 +175,8 @@ this machine.
 Produces:
 
 ```
-Simform.Data.Auditing.2.0.0.nupkg
-Simform.Data.Auditing.2.0.0.snupkg
+Simform.Data.Auditing.3.0.0.nupkg
+Simform.Data.Auditing.3.0.0.snupkg
 ```
 
 ### Create a local NuGet feed
@@ -195,7 +196,7 @@ points straight at `../artifacts`, so there is one fewer copy step to keep in sy
 ### Add package source
 
 ```bash
-dotnet nuget add source "C:\POC_2026\artifacts" --name simform-local
+dotnet nuget add source "<repo-root>/artifacts" --name simform-local
 ```
 
 Or, as this repository does it, declare it in a project-local `nuget.config` (see
@@ -223,7 +224,7 @@ Registered Sources:
   1.  nuget.org [Enabled]
       https://api.nuget.org/v3/index.json
   2.  simform-local [Enabled]
-      C:\POC_2026\artifacts
+      <repo-root>/artifacts
 ```
 
 ### Install the package
@@ -231,7 +232,7 @@ Registered Sources:
 In the consuming project's `.csproj`:
 
 ```xml
-<PackageReference Include="Simform.Data.Auditing" Version="2.0.0" />
+<PackageReference Include="Simform.Data.Auditing" Version="3.0.0" />
 ```
 
 That's the only reference needed now, for both the core interceptor and the ASP.NET Core
@@ -242,7 +243,7 @@ merge, only the `.csproj`).
 Or via the CLI, from the consuming project's directory:
 
 ```bash
-dotnet add package Simform.Data.Auditing --version 2.0.0 --source simform-local
+dotnet add package Simform.Data.Auditing --version 3.0.0 --source simform-local
 dotnet restore
 ```
 
@@ -272,10 +273,10 @@ dotnet restore
 
 ```bash
 # File listing
-unzip -l artifacts/Simform.Data.Auditing.2.0.0.nupkg
+unzip -l artifacts/Simform.Data.Auditing.3.0.0.nupkg
 
 # The manifest — metadata, dependencies, framework references
-unzip -p artifacts/Simform.Data.Auditing.2.0.0.nupkg Simform.Data.Auditing.nuspec
+unzip -p artifacts/Simform.Data.Auditing.3.0.0.nupkg Simform.Data.Auditing.nuspec
 
 # The registered sources for a project
 dotnet nuget list source
@@ -308,7 +309,7 @@ clearest proof available that "external consumption" here is not aspirational.
 #      PackageReference + explicit version — see Demo/nuget.config and
 #      Demo/Simform.Data.Auditing.ExternalDemo.Api/*.csproj.
 cd Demo
-dotnet restore                     # resolves Simform.Data.Auditing 2.0.0 from the local feed
+dotnet restore                     # resolves Simform.Data.Auditing 3.0.0 from the local feed
 
 dotnet dotnet-ef database update --project Simform.Data.Auditing.ExternalDemo.Api
 
@@ -318,7 +319,7 @@ dotnet run --project Simform.Data.Auditing.ExternalDemo.Api
 
 ```bash
 # 8. Create / Update / Delete
-H='-H Content-Type:application/json -H X-Dev-User:merge-verify@simform.com -H X-Correlation-ID:pkg-merge-2.0.0'
+H='-H Content-Type:application/json -H X-Dev-User:merge-verify@example.com -H X-Correlation-ID:pkg-merge-2.0.0'
 
 DEPT=$(curl -s -X POST $H http://localhost:5220/api/departments -d '{"name":"Merge Verification"}')
 DEPT_ID=$(echo $DEPT | jq -r .id)
@@ -340,10 +341,10 @@ curl -s "http://localhost:5220/api/audits?correlationId=pkg-merge-2.0.0&take=10"
 
 | Action | Entity | UserId | CorrelationId |
 |---|---|---|---|
-| Added | Department | `merge-verify@simform.com` | `pkg-merge-2.0.0` |
-| Added | Employee | `merge-verify@simform.com` | `pkg-merge-2.0.0` |
-| Modified | Employee | `merge-verify@simform.com` | `pkg-merge-2.0.0` |
-| Deleted | Employee | `merge-verify@simform.com` | `pkg-merge-2.0.0` |
+| Added | Department | `merge-verify@example.com` | `pkg-merge-2.0.0` |
+| Added | Employee | `merge-verify@example.com` | `pkg-merge-2.0.0` |
+| Modified | Employee | `merge-verify@example.com` | `pkg-merge-2.0.0` |
+| Deleted | Employee | `merge-verify@example.com` | `pkg-merge-2.0.0` |
 
 Every record correctly shaped for its action, every record attributed to the simulated user via
 `HttpContextCurrentUserProvider`, every record sharing one correlation id via
@@ -353,11 +354,11 @@ silently break the ASP.NET Core integration it absorbed.
 
 ---
 
-## 5. Production-scope additions this POC does not need
+## 5. Production-scope additions the initial release does not include
 
 Explicitly out of scope here, and already named as such in
-[`ARCHITECTURE.md`](ARCHITECTURE.md)'s POC-vs-production table: package signing, a real published
-repository URL and CI-verified SourceLink, `PublicApiAnalyzers` for a frozen public surface, and an
+[`ARCHITECTURE.md`](ARCHITECTURE.md)'s initial-vs-production scope table: package signing,
+CI-verified SourceLink against the public repository, `PublicApiAnalyzers` for a frozen public surface, and an
 actual legal decision on the license. None of them change how the package behaves; all of them
 matter before a real publish.
 

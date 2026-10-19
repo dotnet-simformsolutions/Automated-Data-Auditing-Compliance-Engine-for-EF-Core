@@ -15,33 +15,50 @@ public sealed class SensitivePropertyTests
     // ---- The "no blind exclusion" contract ------------------------------------------------------
 
     [Fact]
-    public async Task With_no_configuration_a_property_named_like_a_secret_is_NOT_masked()
+    public async Task With_no_configuration_common_secret_names_are_masked()
     {
-        // This is the requirement itself, proven directly: SensitivePropertyNames defaults to
-        // empty, so a property merely named "PasswordHash" is captured like any other property
-        // until the application explicitly says otherwise. Masking a field nobody asked to protect
-        // — because it happens to share a name with something sensitive elsewhere — would hide data
-        // a team wanted audited, which is its own kind of bug.
+        // Safe by default: audit rows are immutable, so a credential written into one can never be
+        // removed. RefreshToken carries no attribute and no model configuration on this entity —
+        // the default name list alone masks it.
         await using var host = await AuditingTestHost.CreateAsync();
 
         await host.InScopeAsync(async db =>
         {
-            db.Accounts.Add(new Account { Id = Guid.CreateVersion7(), UserName = "jo", RefreshToken = "plain-by-default" });
+            db.Accounts.Add(new Account { Id = Guid.CreateVersion7(), UserName = "jo", RefreshToken = "rt-secret" });
             await db.SaveChangesAsync();
         });
 
         var record = await host.GetSingleRecordAsync("Account");
 
-        // RefreshToken carries no attribute and no model configuration on this entity — only the
-        // (unset) name convention could touch it, and by default it does not.
-        SnapshotJson.StringOrNull(record.NewValues, "RefreshToken").ShouldBe("plain-by-default");
+        SnapshotJson.StringOrNull(record.NewValues, "RefreshToken").ShouldBe("***");
+        SnapshotJson.StringOrNull(record.NewValues, "UserName").ShouldBe("jo");
     }
 
     [Fact]
-    public async Task The_opt_in_preset_covers_the_common_secret_names_in_one_call()
+    public async Task A_default_name_can_be_unmasked_by_removing_it()
     {
         await using var host = await AuditingTestHost.CreateAsync(
-            options => options.UseCommonSensitivePropertyNames());
+            options => options.SensitivePropertyNames.Remove("RefreshToken"));
+
+        await host.InScopeAsync(async db =>
+        {
+            db.Accounts.Add(new Account { Id = Guid.CreateVersion7(), UserName = "jo", RefreshToken = "not-a-secret-here" });
+            await db.SaveChangesAsync();
+        });
+
+        var record = await host.GetSingleRecordAsync("Account");
+
+        SnapshotJson.StringOrNull(record.NewValues, "RefreshToken").ShouldBe("not-a-secret-here");
+    }
+
+    [Fact]
+    public async Task The_preset_restores_the_common_secret_names_after_the_list_is_replaced()
+    {
+        await using var host = await AuditingTestHost.CreateAsync(options =>
+        {
+            options.SensitivePropertyNames = ["NationalId"];
+            options.UseCommonSensitivePropertyNames();
+        });
 
         await host.InScopeAsync(async db =>
         {

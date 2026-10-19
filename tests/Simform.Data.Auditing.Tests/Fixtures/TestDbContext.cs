@@ -18,6 +18,8 @@ internal sealed class TestDbContext(DbContextOptions<TestDbContext> options) : D
 
     public DbSet<CodedItem> CodedItems => Set<CodedItem>();
 
+    public DbSet<Customer> Customers => Set<Customer>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Widget>(entity =>
@@ -51,6 +53,14 @@ internal sealed class TestDbContext(DbContextOptions<TestDbContext> options) : D
         {
             entity.HasKey(e => e.Code);
             entity.Property(e => e.Code).HasMaxLength(64);
+        });
+
+        // EF Core complex types: a nested complex property and a JSON complex collection.
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.ComplexProperty(e => e.Address, address => address.ComplexProperty(a => a.Geo));
+            entity.ComplexCollection(e => e.Phones, phones => phones.ToJson());
         });
 
         modelBuilder.ApplyAuditingConfiguration();
@@ -128,4 +138,44 @@ internal sealed class Ignored
     public int Id { get; set; }
 
     public string Value { get; set; } = string.Empty;
+}
+
+internal sealed class Customer
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public Address Address { get; set; } = new();
+
+    public List<Phone> Phones { get; set; } = [];
+}
+
+/// <summary>A complex type (value object), with a nested complex type of its own.</summary>
+internal sealed class Address
+{
+    public string Street { get; set; } = string.Empty;
+
+    public string City { get; set; } = string.Empty;
+
+    /// <summary>Masked via the attribute, inside a complex type.</summary>
+    [Simform.Data.Auditing.AuditMasked]
+    public string DoorCode { get; set; } = string.Empty;
+
+    public GeoPoint Geo { get; set; } = new();
+}
+
+internal sealed class GeoPoint
+{
+    public double Latitude { get; set; }
+
+    public double Longitude { get; set; }
+}
+
+/// <summary>An element of a complex collection.</summary>
+internal sealed class Phone
+{
+    public string Kind { get; set; } = string.Empty;
+
+    public string Number { get; set; } = string.Empty;
 }

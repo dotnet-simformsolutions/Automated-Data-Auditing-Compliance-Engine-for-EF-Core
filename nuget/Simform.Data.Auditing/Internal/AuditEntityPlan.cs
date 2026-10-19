@@ -18,6 +18,7 @@ internal sealed class AuditEntityPlan
         IsAudited = false,
         KeyProperties = [],
         Properties = [],
+        ComplexProperties = [],
         OwnedReferences = [],
     };
 
@@ -29,6 +30,12 @@ internal sealed class AuditEntityPlan
 
     /// <summary>The properties to capture, with their sensitivity decision already made.</summary>
     public required IReadOnlyList<AuditPropertyPlan> Properties { get; init; }
+
+    /// <summary>
+    /// Complex properties (EF Core complex types), folded into this entity's snapshot as nested
+    /// objects, or arrays of objects for complex collections.
+    /// </summary>
+    public required IReadOnlyList<AuditComplexPropertyPlan> ComplexProperties { get; init; }
 
     /// <summary>Owned reference navigations to fold into this entity snapshot.</summary>
     public required IReadOnlyList<INavigation> OwnedReferences { get; init; }
@@ -54,3 +61,22 @@ internal sealed class AuditEntityPlan
 /// <param name="Name">The property name, cached.</param>
 /// <param name="Behavior">Whether to capture the value or mask it. Omitted properties are not listed.</param>
 internal sealed record AuditPropertyPlan(IProperty Property, string Name, AuditPropertyBehavior Behavior);
+
+/// <summary>One complex property inside an <see cref="AuditEntityPlan"/>, or nested in another.</summary>
+/// <param name="Property">The EF complex property.</param>
+/// <param name="Name">The property name, cached.</param>
+/// <param name="Masked">
+/// Whether the whole complex value is replaced by the mask. The members are then not read at all.
+/// </param>
+/// <param name="Properties">The scalar members of the complex type to capture.</param>
+/// <param name="ComplexProperties">Complex properties nested inside this one.</param>
+internal sealed record AuditComplexPropertyPlan(
+    IComplexProperty Property,
+    string Name,
+    bool Masked,
+    IReadOnlyList<AuditPropertyPlan> Properties,
+    IReadOnlyList<AuditComplexPropertyPlan> ComplexProperties)
+{
+    /// <summary>Whether this is a complex collection rather than a single complex value.</summary>
+    public bool IsCollection => Property.IsCollection;
+}

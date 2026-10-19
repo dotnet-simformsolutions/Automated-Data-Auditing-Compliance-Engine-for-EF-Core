@@ -35,11 +35,14 @@ internal sealed class EntitySnapshot
     /// <summary>Scalar property values, in model order.</summary>
     public List<KeyValuePair<string, object?>> Scalars { get; } = [];
 
-    /// <summary>Nested snapshots for owned reference navigations.</summary>
+    /// <summary>Nested snapshots for owned reference navigations and complex properties.</summary>
     public List<KeyValuePair<string, EntitySnapshot?>> Owned { get; } = [];
 
+    /// <summary>Snapshots of each element of a complex collection, in collection order.</summary>
+    public List<KeyValuePair<string, List<EntitySnapshot?>?>> Collections { get; } = [];
+
     /// <summary>Whether anything was captured.</summary>
-    public bool IsEmpty => Scalars.Count == 0 && Owned.Count == 0;
+    public bool IsEmpty => Scalars.Count == 0 && Owned.Count == 0 && Collections.Count == 0;
 }
 
 /// <summary>
@@ -136,6 +139,31 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
             {
                 WriteSnapshot(writer, owned.Value, maxValueLength);
             }
+        }
+
+        foreach (var collection in snapshot.Collections)
+        {
+            writer.WritePropertyName(PropertyName(collection.Key));
+            if (collection.Value is null)
+            {
+                writer.WriteNullValue();
+                continue;
+            }
+
+            writer.WriteStartArray();
+            foreach (var element in collection.Value)
+            {
+                if (element is null)
+                {
+                    writer.WriteNullValue();
+                }
+                else
+                {
+                    WriteSnapshot(writer, element, maxValueLength);
+                }
+            }
+
+            writer.WriteEndArray();
         }
 
         writer.WriteEndObject();

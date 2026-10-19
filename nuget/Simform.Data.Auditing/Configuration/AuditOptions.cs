@@ -50,31 +50,32 @@ public sealed class AuditOptions
     public int MaxValueLength { get; set; } = 8 * 1024;
 
     /// <summary>
-    /// Property names treated as sensitive, matched case-insensitively.
+    /// Property names treated as sensitive, matched case-insensitively. Pre-populated with
+    /// <see cref="AuditingDefaults.CommonSensitivePropertyNames"/>.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Empty by default.</b> The package never masks a property just because of what it is
-    /// named — a type your application does not own could have a property called <c>Secret</c> that
-    /// is not sensitive at all (a game's daily secret code, say), and masking it without anyone
-    /// having asked for that is a surprise, not a safety net. Name-based matching only ever applies
-    /// to names your application puts in this list.
+    /// <b>Safe by default.</b> Audit rows are append-only, so a credential written into one cannot be
+    /// taken back out. The list therefore starts with the conventional secret names —
+    /// <c>Password</c>, <c>PasswordHash</c>, <c>RefreshToken</c>, <c>AccessToken</c>, <c>Secret</c>,
+    /// <c>ApiKey</c> and the rest of <see cref="AuditingDefaults.CommonSensitivePropertyNames"/> — and
+    /// any property with one of those names is masked unless the application says otherwise.
+    /// Over-masking is visible and fixable; under-masking is neither.
     /// </para>
     /// <para>
-    /// A curated starting set for the common cases — <c>Password</c>, <c>PasswordHash</c>,
-    /// <c>RefreshToken</c>, <c>AccessToken</c>, <c>Secret</c>, <c>ApiKey</c> and related names — is
-    /// available as <see cref="AuditingDefaults.CommonSensitivePropertyNames"/>, one call away via
-    /// <see cref="AuditingDefaultsExtensions.UseCommonSensitivePropertyNames"/>. Model configuration
-    /// (<see cref="AuditMaskedAttribute"/>, <c>IsAuditMasked()</c>) is unaffected by this and remains
-    /// active regardless — those are explicit, per-property statements, not name matching, so they
-    /// carry no such risk.
+    /// Add your own names to the list (<c>o.SensitivePropertyNames.Add("NationalId")</c>). To unmask a
+    /// name that is not sensitive in your domain, remove it
+    /// (<c>o.SensitivePropertyNames.Remove("Secret")</c>), or <c>Clear()</c> the list to take full
+    /// control. Configuration binding adds to the defaults rather than replacing them. Model
+    /// configuration (<see cref="AuditMaskedAttribute"/>, <c>IsAuditMasked()</c>) applies regardless
+    /// of this list.
     /// </para>
     /// </remarks>
     [SuppressMessage(
         "Usage",
         "CA2227:Collection properties should be read only",
         Justification = "Settable so configuration binding can replace the whole list.")]
-    public IList<string> SensitivePropertyNames { get; set; } = [];
+    public IList<string> SensitivePropertyNames { get; set; } = [.. AuditingDefaults.CommonSensitivePropertyNames];
 
     /// <summary>
     /// Entity types never audited, matched case-insensitively against the EF entity type name, the

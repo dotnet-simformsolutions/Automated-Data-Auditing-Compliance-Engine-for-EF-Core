@@ -20,6 +20,8 @@
     <!-- Real relational integration tier, alongside the SQLite unit-test tier above. See
          Integration/SqlServer/. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <!-- Pins the vulnerable transitive version from Microsoft.Data.SqlClient. See Directory.Packages.props. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
 
   <ItemGroup>

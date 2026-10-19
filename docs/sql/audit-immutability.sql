@@ -50,7 +50,7 @@ GO
 
 -- ---------------------------------------------------------------------------------------------
 -- Stronger options, in increasing order of assurance. All are production scope: none of them is
--- needed for the POC, and each carries an operational cost worth deciding on deliberately.
+-- needed for the initial release, and each carries an operational cost worth deciding on deliberately.
 --
 --   A. TRIGGER      An INSTEAD OF UPDATE, DELETE trigger that raises an error. Catches sysadmin
 --                   too, which permissions do not, but it is bypassable with DISABLE TRIGGER and

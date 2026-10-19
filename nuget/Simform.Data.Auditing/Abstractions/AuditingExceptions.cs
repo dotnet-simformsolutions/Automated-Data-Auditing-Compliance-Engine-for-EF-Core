@@ -89,3 +89,36 @@ public sealed class AuditEntryImmutableException : Exception
     {
     }
 }
+
+/// <summary>
+/// Thrown by <see cref="AuditedBulkOperations"/> when the rows a set-based operation affected are not
+/// exactly the rows it read and audited, because another transaction changed them in between.
+/// </summary>
+/// <remarks>
+/// Nothing is written: the bulk operation and its audit records are rolled back together when the
+/// package opened the transaction. When the caller owns the transaction, the caller must roll it
+/// back. Retrying the operation is safe.
+/// </remarks>
+public sealed class AuditConcurrencyException : Exception
+{
+    /// <summary>Creates an instance with the default message.</summary>
+    public AuditConcurrencyException()
+        : base("The rows affected by an audited bulk operation changed while it was running.")
+    {
+    }
+
+    /// <summary>Creates an instance with a message.</summary>
+    /// <param name="message">The message.</param>
+    public AuditConcurrencyException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates an instance with a message and an inner exception.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="innerException">The underlying failure.</param>
+    public AuditConcurrencyException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

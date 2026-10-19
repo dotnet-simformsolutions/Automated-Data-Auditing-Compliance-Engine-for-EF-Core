@@ -13,6 +13,12 @@ sharing the connection and transaction.
 **Built:** the sink adds the audit rows to the *same* `DbContext` and calls `SaveChangesAsync` again,
 inside an `AuditSuppressionScope`.
 
+> **Superseded in 3.0.0 — see §16.** The sink still writes through the same context, but no longer
+> through a nested `SaveChanges()`: it hands exactly the audit entries to EF's provider-level
+> `IDatabase.SaveChanges`, because a nested save also re-ran or persisted whatever else the context
+> was tracking. The description below is the original reasoning for the same-context approach, which
+> still holds.
+
 **Why it changed.** Sharing a connection and transaction between two contexts requires
 `Database.GetDbConnection()` and `Database.UseTransaction()` — both defined in
 `Microsoft.EntityFrameworkCore.Relational`. Referencing that package to get them would have broken
@@ -115,6 +121,11 @@ a principal beats a GRANT inherited from any role.
 
 ## 5. `SensitivePropertyNames` now defaults to empty
 
+> **Superseded in 3.0.0 — see §16.** `SensitivePropertyNames` once again starts pre-populated with
+> `AuditingDefaults.CommonSensitivePropertyNames`, and `UseCommonSensitivePropertyNames()` is an
+> extension on `AuditOptions` that re-adds them after the list is cleared or replaced. This section
+> is kept as the record of why the default was briefly empty.
+
 **Proposed** (`ARCHITECTURE.md`, design question 9): the name-based sensitivity convention was a
 "default-on safety net" — a curated list of common secret names (`Password`, `PasswordHash`,
 `RefreshToken`, and so on) matched automatically, with model configuration and attributes taking
@@ -183,7 +194,8 @@ fully proven against the real thing.
 re-runs the required minimum test categories — create/update/delete shape, multi-entity correlation
 grouping, current-user capture, `[AuditIgnore]`, configured ignored entities, composite keys, no
 authenticated user, self-audit exclusion, cancellation, and both fail-closed and fail-open transaction
-behaviour — against `SF-LAP-1369\SQLEXPRESS`, on a dedicated database
+behaviour — against a local SQL Server instance (by default `(localdb)\MSSQLLocalDB`, overridable
+with the `SIMFORM_AUDITING_TEST_SQLSERVER` environment variable), on a dedicated database
 (`SimformAuditingIntegrationTests`) that no demo application touches.
 
 Three design choices worth recording:
@@ -232,7 +244,7 @@ no cross-project version drift for it to guard against. Turned off
 `.csproj` declares, and the full 122-test suite still passes with it off.
 
 **Added `LICENSE` at the repository root**, packed into both `.nupkg`s alongside the
-`PackageLicenseExpression`, with its first line stating plainly that it is a POC placeholder, not
+`PackageLicenseExpression`, with its first line stating plainly that it is a placeholder, not
 Simform's finalized choice — see [`PACKAGING.md`](PACKAGING.md) §2.
 
 **Set explicit `RepositoryUrl`/`PackageProjectUrl`/`RepositoryType`**, rather than relying on
@@ -256,7 +268,7 @@ prior packaging work already covered it — surfaced two genuine problems.
 
 **Local absolute file paths were embedded in the shipped DLL and PDB.** `Simform.Data.Auditing.dll`'s
 debug directory and `Simform.Data.Auditing.pdb` both contained this development machine's literal
-path, `C:\POC_2026\src\Simform.Data.Auditing\...`. `src/Directory.Build.props` already had the fix
+path, `<repo-root>\src\Simform.Data.Auditing\...`. `src/Directory.Build.props` already had the fix
 wired (`ContinuousIntegrationBuild` conditional on `$(CI) == 'true'`) but nothing had ever actually
 built with `CI=true` set — every pack in this repository so far, including the ones re-verified
 end-to-end against `external-demo/` and SQL Server, had been a local, non-deterministic build.
@@ -280,8 +292,11 @@ from the local feed to the published package once that happens) are in
 
 `Simform.Data.Auditing` 0.1.0 and `Simform.Data.Auditing.AspNetCore` 0.1.0 are live on nuget.org,
 published via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) using NuGet
-Trusted Publishing (OIDC — no API key ever stored). The repository is
-`https://github.com/dharvi-simform/Simform.Data.Auditing` (private). Confirmed via the push step's
+Trusted Publishing (OIDC — no API key ever stored). At the time the repository was private, under
+the original maintainer's personal GitHub account, and the package was pushed to a personal
+nuget.org account; the repository has since moved to `https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core`,
+and package ownership must be transferred to the Simform organization account on nuget.org (see
+[`PUBLISHING.md`](PUBLISHING.md)). Confirmed via the push step's
 own log: `Your package was pushed.` for all four artifacts (both `.nupkg`s, both matching `.snupkg`
 symbol packages).
 
@@ -325,7 +340,7 @@ At the user's request. Two things worth recording, both stated at the time rathe
 acted on: nuget.org does not support renaming or overwriting a published version — `0.1.0` stays
 published permanently (unlistable, never deletable), so this is a new `1.0.0` release alongside it,
 not a rename in any literal sense. And semver-wise, `1.0.0` conventionally signals a stable,
-API-frozen release, which is a stronger claim than this POC's other unresolved placeholders
+API-frozen release, which is a stronger claim than this package's other unresolved placeholders
 (license, private repository visibility, no `PublicApiAnalyzers` yet) fully back. Flagged once; the
 user's call stands.
 
@@ -336,8 +351,8 @@ change in this file. Also re-ran the complete `external-demo/` Create/Update/Del
 against the freshly packed `1.0.0` build via the local feed before touching any documentation that
 claims it works — see [`PACKAGING.md` §4](PACKAGING.md) for the fresh results and
 [`PUBLISHING.md`](PUBLISHING.md)'s "Re-verified for 1.0.0" for the full checklist re-run, including
-one false-positive worth naming: the shipped DLLs legitimately contain `dharvi-simform` as part of
-the real `RepositoryUrl` assembly metadata, which matches a "look for the developer's name" grep
+one false-positive worth naming: the shipped DLLs legitimately contained the original maintainer's
+GitHub account name as part of the then-real `RepositoryUrl` assembly metadata, which matches a "look for the developer's name" grep
 pattern without being a leak — confirmed by reading the actual matched text, not just trusting the
 grep's yes/no.
 
@@ -411,7 +426,10 @@ state on an existing one.
 `2.0.0` pushed cleanly via the same OIDC workflow, confirmed from the log
 (`Your package was pushed.` for both the `.nupkg` and `.snupkg`), and cleared nuget.org's
 Unlisted → Published validation window the same way `0.1.0` and `1.0.0` did before it. See
-`PUBLISHING.md`'s "Published" section for the confirmation.
+`PUBLISHING.md`'s "Published" section for the confirmation. Like every earlier version, it was
+published from a personal nuget.org account and its metadata points at the original personal
+repository URL — nuget.org metadata cannot be changed after publishing, and package ownership must
+be transferred to the Simform organization account.
 
 ## 13. Folder rename and `samples/` removal (no code or version change)
 
@@ -480,8 +498,9 @@ This is the same class of bug found and fixed once already, at `1.0.0` (§9/§10
 at the time linked to `docs/ARCHITECTURE.md` with a relative path and 404'd for anyone reading it on
 nuget.org. The fix generalizes here rather than needing to be rediscovered: every internal link in
 the merged README — to `docs/*.md`, source folders, `Directory.Packages.props`, `nuget.config`,
-`.github/workflows/publish.yml` — is now an absolute `https://github.com/dharvi-simform/Simform.Data.Auditing/...`
-URL rather than a repo-relative path, so it resolves the same way regardless of where the file is
+`.github/workflows/publish.yml` — is now an absolute `https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/blob/main/...`
+URL (originally pointing at the personal repository; updated when the repository moved to the
+Simform organization) rather than a repo-relative path, so it resolves the same way regardless of where the file is
 being read from. Verified by extracting every markdown link target from the merged file and
 confirming none of them are relative.
 
@@ -502,7 +521,8 @@ present"* was correct and expected **then**, because nothing had asked for it to
 Fixed in `Demo/Simform.Data.Auditing.ExternalDemo.Api/Data/HrDbContext.cs`:
 `entity.Property(e => e.Salary).IsAuditMasked()`, alongside the existing `Salary` mapping in
 `OnModelCreating`. This is model configuration in the consuming application, not a change to the
-package — masking is opt-in per property by design (see `SENSITIVE-DATA.md`), so the package itself
+package — masking of a domain field like `Salary` is opt-in per property by design (see
+`SENSITIVE-DATA.md`; the name-based defaults added in 3.0.0 cover credentials, not `Salary`), so the package itself
 needed no change; `Demo/` simply wasn't using a capability it already had. `Email`, `FirstName` and
 `LastName` were deliberately left unmasked: they identify who the row is about, which the audit
 trail needs to stay useful for, and none of them is a secret the way a salary figure is.
@@ -517,9 +537,102 @@ actual run: created a department and an employee (`Salary: 75000`), then updated
 | Modified entry's `OldValues`/`NewValues` | Both read `Salary":"***"` — the fact that it changed is still visible via `ChangedColumns: ["Salary","UpdatedAt"]`, but neither figure is recoverable from the audit row |
 | Unmasked fields | `Email`/names still exactly as sent, in both records — masking is per-property, not a global demo setting |
 
+## 16. 3.0.0 — correctness fixes before going public
+
+A review ahead of making the repository public found one unsafe default and several paths where the
+audit trail, the transaction or the change tracker could end up disagreeing with the database.
+**Version: `2.0.0` → `3.0.0`** — a major bump, because the masking default changed (item 1): an
+existing consumer upgrading would see values masked that were captured in clear before.
+
+1. **Masking is safe by default.**
+   **Proposed** (§5): `SensitivePropertyNames` empty until configured.
+   **Built:** it starts pre-populated with `AuditingDefaults.CommonSensitivePropertyNames` —
+   `Password`, `PasswordHash`, `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`,
+   `ClientSecret`, `ApiKey`, `PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`,
+   `Cvv`. Opt out per name with `o.SensitivePropertyNames.Remove("Secret")`, or take full control
+   with `Clear()`. Assigning a new list replaces the defaults; `o.UseCommonSensitivePropertyNames()`
+   re-adds them. Configuration binding adds to the defaults.
+   **Why:** audit rows are immutable, so a leaked credential cannot be removed. Over-masking is
+   visible and fixable; under-masking is neither. §5's argument — a name list is a guess about the
+   domain — still holds, which is why the list stays editable and domain-specific names must still be
+   added; but the cost of a wrong guess is not symmetric, and the default should fail on the
+   recoverable side.
+
+2. **The default sink no longer calls a nested `SaveChanges()`.**
+   **Proposed** (§1): add the rows to the audited context and save again inside an
+   `AuditSuppressionScope`.
+   **Built:** `DbContextAuditSink` adds the rows and hands exactly those entries to EF's
+   provider-level `IDatabase.SaveChanges(IList<IUpdateEntry>)` in the same transaction, then detaches
+   them whatever the outcome.
+   **Why:** a nested save writes everything the context tracks. With
+   `SaveChanges(acceptAllChangesOnSuccess: false)` it re-ran the business changes; from
+   `AuditedBulkOperations` it persisted unrelated pending edits, unaudited. Now neither happens, no
+   `SaveChanges` interceptor runs for the audit write, and audit rows are not left tracked.
+   `AuditSuppressionScope` is no longer needed by the sink and remains public for applications.
+   **Cost:** reaching the update entry behind an `EntityEntry` uses an EF internal API (`EF1001`),
+   so the sink is pinned to EF Core 10 and must be re-verified on each EF major version.
+
+3. **The interceptor-owned transaction is released on every exit path.**
+   **Before:** only the `SaveChangesFailed` interceptor method released it. A
+   `DbUpdateConcurrencyException` raises only `ThrowingConcurrencyException` and the
+   `DbContext.SaveChangesFailed` event; a cancellation raises `SaveChangesCanceled`. Both leaked the
+   transaction, and because it then looked caller-owned, the next save on the same context silently
+   never committed.
+   **Built:** released from `SaveChangesFailed`, `SaveChangesCanceled`, a per-save subscription to
+   the `DbContext.SaveChangesFailed` event, and a backstop that releases any stale buffer at the start
+   of the next save. `ThrowingConcurrencyException` is deliberately not used — another interceptor
+   may suppress the exception, and the save then continues. Rollbacks on failure paths use
+   `CancellationToken.None` and never mask the original exception.
+
+4. **Fail-open covers a failed commit.**
+   **Before:** if the COMMIT threw (rather than the audit write), `IAuditFailureHandler` was never
+   called. **Built:** the records are handed to the handler — the commit outcome may be unknown, e.g.
+   a dropped connection — and the commit exception is rethrown.
+
+5. **The change tracker no longer claims data the database does not hold.**
+   **Built:** under fail-closed, and on any path where the transaction is not committed after EF has
+   accepted the changes, the accepted entries are detached, and any audit rows a sink left tracked
+   are detached so a later `SaveChanges` cannot write audit records for a change that never
+   happened. Entries still in their pre-save state (`acceptAllChangesOnSuccess: false`) are left
+   pending. Recommendation, documented in [`PERSISTENCE.md`](PERSISTENCE.md) §7: discard the
+   `DbContext` after an `AuditWriteException`.
+
+6. **EF Core complex types are audited.**
+   **Before:** a change confined to a complex type was dropped entirely — the entity looked
+   "Modified with nothing changed" and produced no record.
+   **Built:** `ComplexProperty` members nest as JSON objects, with change paths such as
+   `Address.City` and `Address.Geo.Latitude`; a `ComplexCollection` is a JSON array of element
+   snapshots, with the change recorded as the collection name (`Phones`). `[AuditMasked]`/
+   `[AuditIgnore]` on members and the name lists apply inside complex types, and a whole complex
+   property can be masked or ignored by attribute or by name.
+
+7. **`AuditedBulkOperations` cannot diverge from what it audited.**
+   **Built:**
+   - the `DELETE`/`UPDATE` runs restricted to exactly the primary keys it read (ANDed with the
+     original predicate), in chunks of 500 (single-column key) or 50 (composite key), so a row
+     inserted or changed by another transaction between the `SELECT` and the DML can never be
+     affected unaudited;
+   - if the affected count differs from the audited count, the new `AuditConcurrencyException` is
+     thrown and nothing is kept — rolled back if the package owns the transaction, the caller must
+     roll back otherwise;
+   - a caller's transaction is used as found; for strict protection against stale old values, run
+     inside your own `RepeatableRead`/`Serializable` transaction;
+   - a targeted row tracked with unsaved edits is refused with `InvalidOperationException` (old
+     values must be the database's, not in-memory edits); rows already tracked without changes are
+     reloaded from the database before capture.
+
+8. **Machine-specific defaults removed.** The SQL Server integration tier and `Demo/` both default
+   to `(localdb)\MSSQLLocalDB`; the tests remain overridable via `SIMFORM_AUDITING_TEST_SQLSERVER`.
+
+9. **Build: `System.Security.Cryptography.Pkcs` pinned to `10.0.13` for the test project.**
+   `Microsoft.Data.SqlClient` 6.1.x pulled the vulnerable `9.0.11`; with warnings-as-errors and NuGet
+   audit on, restore failed. Pinning the patched version was the smallest fix.
+
+Test suite after these changes: **142 tests** — 129 on SQLite in-memory, 13 SQL Server integration.
+
 ## Verified against SQL Server
 
-`SF-LAP-1369\SQLEXPRESS`, database `SimformAuditingDemo`, Windows authentication. Migration
+A local SQL Server Express instance, database `SimformAuditingDemo`, Windows authentication. Migration
 `InitialCreate` applied, demo API exercised over HTTP, audit table inspected directly:
 
 | Check | Result |
