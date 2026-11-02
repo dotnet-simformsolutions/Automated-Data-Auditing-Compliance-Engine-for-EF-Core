@@ -51,7 +51,7 @@ jobs:
       - name: Test
         # Runs both tiers. The 13 SQL Server integration tests skip themselves cleanly (with a
         # stated reason, not a failure) since this runner has no SQL Server instance — see
-        # SqlServerFactAttribute / SqlServerAvailability in the test project. Only the 129 SQLite
+        # SqlServerFactAttribute / SqlServerAvailability in the test project. Only the 130 SQLite
         # in-memory tests actually execute here.
         run: dotnet test -c Release --no-build
 

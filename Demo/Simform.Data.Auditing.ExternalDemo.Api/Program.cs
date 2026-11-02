@@ -26,9 +26,9 @@ builder.Services.AddSwaggerGen(options =>
 
 // ── Auditing, configured entirely through dependency injection ────────────────────────────────
 //
-// 1. AddSimformAuditingForAspNetCore registers the pipeline plus the default ASP.NET Core
+// 1. AddDataAuditingForAspNetCore registers the pipeline plus the default ASP.NET Core
 //    providers (HttpContext-claims-based user, header/trace-based correlation id).
-builder.Services.AddSimformAuditingForAspNetCore(
+builder.Services.AddDataAuditingForAspNetCore(
     configureAuditing: options =>
     {
         options.SourceName = "Simform.Data.Auditing.ExternalDemo.Api";
@@ -50,7 +50,7 @@ builder.Services.AddScoped<ICurrentUserProvider, DevelopmentCurrentUserProvider>
 //    scoped user provider above is resolved per request rather than captured once.
 builder.Services.AddDbContext<HrDbContext>((sp, options) => options
     .UseSqlServer(builder.Configuration.GetConnectionString("Hr"))
-    .AddSimformAuditing(sp));
+    .AddDataAuditing(sp));
 
 var app = builder.Build();
 

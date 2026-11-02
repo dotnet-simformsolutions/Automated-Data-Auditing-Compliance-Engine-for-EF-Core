@@ -147,10 +147,10 @@ dotnet test -c Release --no-build
 ```
 
 ```
-Passed!  - Failed: 0, Passed: 142, Skipped: 0, Total: 142
+Passed!  - Failed: 0, Passed: 143, Skipped: 0, Total: 143
 ```
 
-142 tests: 129 on SQLite in-memory (the provider-independence enforcement mechanism — see
+143 tests: 130 on SQLite in-memory (the provider-independence enforcement mechanism — see
 [`ARCHITECTURE.md`](ARCHITECTURE.md)) plus 13 integration tests re-run against real SQL Server,
 which skip cleanly rather than fail if no server is reachable (see
 [`IMPLEMENTATION-NOTES.md` §7](IMPLEMENTATION-NOTES.md)).
@@ -236,7 +236,7 @@ In the consuming project's `.csproj`:
 ```
 
 That's the only reference needed now, for both the core interceptor and the ASP.NET Core
-integration (`AddSimformAuditingForAspNetCore`, `UseCorrelationId`, etc., all still under the
+integration (`AddDataAuditingForAspNetCore`, `UseCorrelationId`, etc., all still under the
 `Simform.Data.Auditing.AspNetCore` namespace — nothing in consumer code needed to change for the
 merge, only the `.csproj`).
 

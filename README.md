@@ -30,7 +30,7 @@ targets `Microsoft.NET.Sdk.Web` — see "Non-web hosts" below if yours doesn't.
 ### 2. Register the pipeline
 
 ```csharp
-builder.Services.AddSimformAuditingForAspNetCore(
+builder.Services.AddDataAuditingForAspNetCore(
     configureAuditing: o => o.SourceName = "MyApp",
     configureAspNetCore: o => o.CorrelationHeader = "X-Correlation-ID");
 ```
@@ -40,7 +40,7 @@ builder.Services.AddSimformAuditingForAspNetCore(
 ```csharp
 builder.Services.AddDbContext<AppDbContext>((sp, options) => options
     .UseSqlServer(connectionString)
-    .AddSimformAuditing(sp));   // the (sp, options) overload keeps the interceptor SCOPED
+    .AddDataAuditing(sp));   // the (sp, options) overload keeps the interceptor SCOPED
 ```
 
 Use the `(sp, options)` overload, not a version that doesn't take `sp`. A singleton-captured
@@ -165,18 +165,18 @@ implementations of both, in the `Simform.Data.Auditing.AspNetCore` namespace:
   generated id. `CorrelationIdMiddleware` resolves it once per request and echoes it on the
   response.
 
-Steps 2 and 4 above (`AddSimformAuditingForAspNetCore(...)` and `app.UseCorrelationId()`) wire both
+Steps 2 and 4 above (`AddDataAuditingForAspNetCore(...)` and `app.UseCorrelationId()`) wire both
 in.
 
 ### Non-web hosts
 
-For a console tool, a Worker Service, or a background job, use `AddSimformAuditing(...)` in place of
+For a console tool, a Worker Service, or a background job, use `AddDataAuditing(...)` in place of
 step 2's `...ForAspNetCore` call, and supply your own `ICurrentUserProvider` — or use
 `AuditContext.BeginScope(...)` with the built-in `AmbientCurrentUserProvider`, an `AsyncLocal`-backed
 option shipped for exactly this case, so a background job can attribute a batch of changes to the
 user or process that queued it.
 
-A non-web host that never calls `AddSimformAuditingForAspNetCore` still resolves the ASP.NET Core
+A non-web host that never calls `AddDataAuditingForAspNetCore` still resolves the ASP.NET Core
 shared framework at restore time (the `FrameworkReference` is unconditional in this package), but
 only the core auditing pipeline actually runs — the `Microsoft.EntityFrameworkCore` dependency is
 the only package weight it adds.
@@ -206,11 +206,11 @@ unsaved in-memory edits is refused, so old values always come from the database.
 
 ## Configuration
 
-Bind from `appsettings.json` (`services.AddSimformAuditing(configuration.GetSection("Auditing"))`)
+Bind from `appsettings.json` (`services.AddDataAuditing(configuration.GetSection("Auditing"))`)
 or configure in code:
 
 ```csharp
-builder.Services.AddSimformAuditingForAspNetCore(o =>
+builder.Services.AddDataAuditingForAspNetCore(o =>
 {
     o.Enabled = true;
     o.FailureMode = AuditFailureMode.FailClosed;   // default
@@ -263,7 +263,7 @@ test suite, packing and publishing a new version — rather than just consuming 
 |---|---|---|
 | [nuget/Simform.Data.Auditing/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/nuget/Simform.Data.Auditing) | The whole package. Core auditing (EF Core + one `PackageReference`, no provider package, no `.Relational`) plus built-in ASP.NET Core integration under the `Simform.Data.Auditing.AspNetCore` namespace, via `FrameworkReference` so it adds no extra NuGet dependencies. Was two packages through `1.0.0`; merged into one at `2.0.0` — see [docs/IMPLEMENTATION-NOTES.md](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/blob/main/docs/IMPLEMENTATION-NOTES.md) §12 for the trade-off. | yes |
 | [Demo/Simform.Data.Auditing.ExternalDemo.Api/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/Demo/Simform.Data.Auditing.ExternalDemo.Api) | A **separate solution**, consuming the package as an ordinary NuGet `PackageReference` from a local feed — proves the packed `.nupkg` is actually installable. Department/Employee HR API, MVC controllers, Swagger. | no |
-| [tests/Simform.Data.Auditing.Tests/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/tests/Simform.Data.Auditing.Tests) | 142 tests: 129 behavioural on SQLite in-memory (proves the core has no SQL Server coupling) + 13 integration tests re-run against real SQL Server (LocalDB by default; set `SIMFORM_AUDITING_TEST_SQLSERVER` to use another instance). | no |
+| [tests/Simform.Data.Auditing.Tests/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/tests/Simform.Data.Auditing.Tests) | 143 tests: 130 behavioural on SQLite in-memory (proves the core has no SQL Server coupling) + 13 integration tests re-run against real SQL Server (LocalDB by default; set `SIMFORM_AUDITING_TEST_SQLSERVER` to use another instance). | no |
 
 `samples/Simform.Data.Auditing.Demo.Api/` — the in-repo, `ProjectReference`-based demo that exercised
 each hard case individually (composite keys, owned types, sensitive properties, bulk operations) —
@@ -274,7 +274,7 @@ see [docs/IMPLEMENTATION-NOTES.md](https://github.com/dotnet-simformsolutions/Au
 
 ```bash
 dotnet build                         # 0 warnings, 0 errors
-dotnet test                          # 142 passing (the SQL Server tier skips cleanly if no server is reachable)
+dotnet test                          # 143 passing (the SQL Server tier skips cleanly if no server is reachable)
 dotnet pack -c Release -o artifacts  # Simform.Data.Auditing.3.0.0.nupkg/.snupkg
 
 # External-consumer demo — a separate solution; see Demo/.../README.md
@@ -337,5 +337,5 @@ Three things worth knowing before reading the code:
    itself when the caller has none — otherwise the audit write is not actually atomic with the
    business write, however much it looks like it.
 3. **Register the interceptor scoped.** A singleton captures the first request's user provider and
-   attributes every subsequent change to that user. The `AddSimformAuditing(sp)` overload exists to
+   attributes every subsequent change to that user. The `AddDataAuditing(sp)` overload exists to
    make the correct wiring the easy one.

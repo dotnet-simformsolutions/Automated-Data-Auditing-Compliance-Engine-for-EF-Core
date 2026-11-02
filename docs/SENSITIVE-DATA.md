@@ -63,7 +63,7 @@ Two independent configuration surfaces, for two different needs:
 application — exactly the properties named in the brief for this feature:
 
 ```csharp
-services.AddSimformAuditing(options =>
+services.AddDataAuditing(options =>
 {
     // The curated preset — Password, PasswordHash, RefreshToken, AccessToken, Secret, ApiKey and a
     // handful of closely related names — is already in the list. Anything specific to your domain
@@ -80,7 +80,7 @@ To take full control instead, `Clear()` the list, or assign a new one — assign
 defaults, and `UseCommonSensitivePropertyNames()` puts them back:
 
 ```csharp
-services.AddSimformAuditing(options =>
+services.AddDataAuditing(options =>
 {
     options.SensitivePropertyNames = ["NationalId"];
     options.UseCommonSensitivePropertyNames();   // keep the common secrets masked too
@@ -99,7 +99,7 @@ defaults rather than replacing them:
 ```
 
 ```csharp
-services.AddSimformAuditing(configuration.GetSection("Auditing"));
+services.AddDataAuditing(configuration.GetSection("Auditing"));
 ```
 
 Matching is case-insensitive and applies across every audited entity — set once, it protects a
@@ -111,7 +111,7 @@ because they tend to recur across many entities (`UserAccount.PasswordHash`,
 — not masked, simply absent:
 
 ```csharp
-services.AddSimformAuditing(options =>
+services.AddDataAuditing(options =>
 {
     // A bare name applies to every entity type:
     options.IgnoredProperties.Add("InternalNotes");

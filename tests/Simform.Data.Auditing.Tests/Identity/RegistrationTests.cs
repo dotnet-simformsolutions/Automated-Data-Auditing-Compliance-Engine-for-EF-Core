@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -7,15 +8,15 @@ namespace Simform.Data.Auditing.Tests.Identity;
 
 /// <summary>
 /// DI registration: the default providers, overriding them, and what
-/// <c>AddSimformAuditingForAspNetCore</c> wires up.
+/// <c>AddDataAuditingForAspNetCore</c> wires up.
 /// </summary>
 public sealed class RegistrationTests
 {
     [Fact]
-    public void AddSimformAuditing_registers_a_null_user_provider_by_default()
+    public void AddDataAuditing_registers_a_null_user_provider_by_default()
     {
         var services = new ServiceCollection();
-        services.AddSimformAuditing();
+        services.AddDataAuditing();
 
         using var provider = services.BuildServiceProvider();
 
@@ -24,10 +25,32 @@ public sealed class RegistrationTests
     }
 
     [Fact]
+    public void The_pre_3_0_registration_names_still_work_as_obsolete_aliases()
+    {
+        // Upgrading from 2.x must produce a warning pointing at the new name, not a broken build.
+#pragma warning disable CS0618
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSimformAuditingForAspNetCore();
+        services.AddSimformAuditing();
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder();
+        options.AddSimformAuditing(scope.ServiceProvider);
+#pragma warning restore CS0618
+
+        scope.ServiceProvider.GetRequiredService<ICurrentUserProvider>().ShouldBeOfType<HttpContextCurrentUserProvider>();
+        options.Options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()!
+            .Interceptors!.Count().ShouldBe(2);
+    }
+
+    [Fact]
     public void WithCurrentUser_replaces_the_default_provider()
     {
         var services = new ServiceCollection();
-        services.AddSimformAuditing().WithCurrentUser<AmbientCurrentUserProvider>();
+        services.AddDataAuditing().WithCurrentUser<AmbientCurrentUserProvider>();
 
         using var provider = services.BuildServiceProvider();
 
@@ -38,7 +61,7 @@ public sealed class RegistrationTests
     public void WithCorrelationId_replaces_the_default_provider()
     {
         var services = new ServiceCollection();
-        services.AddSimformAuditing().WithCorrelationId<FixedCorrelationIdProvider>();
+        services.AddDataAuditing().WithCorrelationId<FixedCorrelationIdProvider>();
 
         using var provider = services.BuildServiceProvider();
 
@@ -48,10 +71,10 @@ public sealed class RegistrationTests
     }
 
     [Fact]
-    public void AddSimformAuditingForAspNetCore_wires_the_http_backed_providers()
+    public void AddDataAuditingForAspNetCore_wires_the_http_backed_providers()
     {
         var services = new ServiceCollection();
-        services.AddSimformAuditingForAspNetCore();
+        services.AddDataAuditingForAspNetCore();
 
         using var provider = services.BuildServiceProvider();
 
@@ -60,14 +83,14 @@ public sealed class RegistrationTests
     }
 
     [Fact]
-    public void AddSimformAuditingForAspNetCore_still_allows_overriding_the_user_provider()
+    public void AddDataAuditingForAspNetCore_still_allows_overriding_the_user_provider()
     {
         // A team that wants ASP.NET Core's correlation handling but a custom user source — reading
         // an API key header instead of claims, say — must be able to keep one default and replace
         // only the other.
         var services = new ServiceCollection();
         services
-            .AddSimformAuditingForAspNetCore()
+            .AddDataAuditingForAspNetCore()
             .WithCurrentUser<AmbientCurrentUserProvider>();
 
         using var provider = services.BuildServiceProvider();
@@ -88,10 +111,10 @@ public sealed class RegistrationTests
             })
             .Build();
 
-        // AddSimformAuditing(IConfiguration) binds the section it is given directly — the caller
+        // AddDataAuditing(IConfiguration) binds the section it is given directly — the caller
         // selects the section, typically "Auditing", the same way any options-binding call does.
         services
-            .AddSimformAuditing(config.GetSection(AuditOptions.SectionName))
+            .AddDataAuditing(config.GetSection(AuditOptions.SectionName))
             .WithFailureHandler<NoOpFailureHandler>();
 
         using var provider = services.BuildServiceProvider();

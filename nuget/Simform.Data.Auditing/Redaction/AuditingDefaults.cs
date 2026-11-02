@@ -38,7 +38,7 @@ public static class AuditingDefaultsExtensions
     /// These names are already in the list by default. This puts them back after the list has been
     /// cleared or replaced, for example by assigning a new list:
     /// <code>
-    /// services.AddSimformAuditing(o =>
+    /// services.AddDataAuditing(o =>
     /// {
     ///     o.SensitivePropertyNames = ["NationalId"];
     ///     o.UseCommonSensitivePropertyNames();   // keep the common secrets masked too

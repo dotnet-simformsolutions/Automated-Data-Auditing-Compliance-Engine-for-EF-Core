@@ -386,7 +386,7 @@ The user's decision, after that trade-off was stated: merge. Proceeding with the
   `CorrelationIdMiddleware.cs`, `HttpContextProviders.cs` moved from
   `src/Simform.Data.Auditing.AspNetCore/` into `src/Simform.Data.Auditing/AspNetCore/`, keeping the
   `Simform.Data.Auditing.AspNetCore` **namespace** unchanged. Existing consumer code
-  (`using Simform.Data.Auditing.AspNetCore;`, `AddSimformAuditingForAspNetCore(...)`) needed zero
+  (`using Simform.Data.Auditing.AspNetCore;`, `AddDataAuditingForAspNetCore(...)`) needed zero
   changes — only the `.csproj` reference changed, from two `PackageReference`s to one.
 - **`src/Simform.Data.Auditing.AspNetCore/` project removed** from the solution and the repository;
   `Simform.Data.Auditing.slnx` updated.
@@ -400,7 +400,7 @@ The user's decision, after that trade-off was stated: merge. Proceeding with the
   proceed under `TreatWarningsAsErrors` until it was fixed, which is the whole point of running
   with that setting on.
 - **`samples/`, `tests/`** had their `ProjectReference` to the old AspNetCore project removed;
-  neither needed any other change — `AddSimformAuditingForAspNetCore` is an extension method on
+  neither needed any other change — `AddDataAuditingForAspNetCore` is an extension method on
   `IServiceCollection` and resolves the same way it always did.
 - **`external-demo/`**'s two `PackageReference`s collapsed to one
   (`Simform.Data.Auditing` `2.0.0`). Verified with the same discipline as every prior version
@@ -628,7 +628,17 @@ existing consumer upgrading would see values masked that were captured in clear 
    `Microsoft.Data.SqlClient` 6.1.x pulled the vulnerable `9.0.11`; with warnings-as-errors and NuGet
    audit on, restore failed. Pinning the patched version was the smallest fix.
 
-Test suite after these changes: **142 tests** — 129 on SQLite in-memory, 13 SQL Server integration.
+10. **Registration methods renamed to describe what they do, not who wrote them.**
+    `AddSimformAuditing` is now `AddDataAuditing` (on both `IServiceCollection` and
+    `DbContextOptionsBuilder`), and `AddSimformAuditingForAspNetCore` is now
+    `AddDataAuditingForAspNetCore`. The old names remain as `[Obsolete]` aliases hidden from
+    IntelliSense, so upgrading from 2.x produces a warning that names the replacement rather than a
+    broken build; they will be removed in a future major version. The package and namespace,
+    `Simform.Data.Auditing`, are the product name and are unchanged. So are the model annotation
+    keys (`Simform:Auditing:*`), because they are written into consumers' migration snapshots and
+    renaming them would generate spurious migrations.
+
+Test suite after these changes: **143 tests** — 130 on SQLite in-memory, 13 SQL Server integration.
 
 ## Verified against SQL Server
 

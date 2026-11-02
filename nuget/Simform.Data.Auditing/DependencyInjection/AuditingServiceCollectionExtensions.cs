@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Simform.Data.Auditing;
@@ -17,7 +18,7 @@ public static class AuditingServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Optional options configuration.</param>
     /// <returns>A builder for registering user, correlation, sink and failure handler services.</returns>
-    public static IAuditingBuilder AddSimformAuditing(
+    public static IAuditingBuilder AddDataAuditing(
         this IServiceCollection services,
         Action<AuditOptions>? configure = null)
     {
@@ -39,7 +40,7 @@ public static class AuditingServiceCollectionExtensions
     /// <param name="configuration">The section to bind, typically <c>Auditing</c>.</param>
     /// <param name="configure">Optional code-based configuration applied after binding.</param>
     /// <returns>A builder for registering user, correlation, sink and failure handler services.</returns>
-    public static IAuditingBuilder AddSimformAuditing(
+    public static IAuditingBuilder AddDataAuditing(
         this IServiceCollection services,
         IConfiguration configuration,
         Action<AuditOptions>? configure = null)
@@ -55,6 +56,30 @@ public static class AuditingServiceCollectionExtensions
 
         return AddCore(services);
     }
+
+    /// <summary>Former name of <see cref="AddDataAuditing(IServiceCollection, Action{AuditOptions}?)"/>.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Optional options configuration.</param>
+    /// <returns>A builder for registering user, correlation, sink and failure handler services.</returns>
+    [Obsolete("Renamed to AddDataAuditing in 3.0.0. This alias will be removed in a future major version.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IAuditingBuilder AddSimformAuditing(
+        this IServiceCollection services,
+        Action<AuditOptions>? configure = null) =>
+        services.AddDataAuditing(configure);
+
+    /// <summary>Former name of <see cref="AddDataAuditing(IServiceCollection, IConfiguration, Action{AuditOptions}?)"/>.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The section to bind, typically <c>Auditing</c>.</param>
+    /// <param name="configure">Optional code-based configuration applied after binding.</param>
+    /// <returns>A builder for registering user, correlation, sink and failure handler services.</returns>
+    [Obsolete("Renamed to AddDataAuditing in 3.0.0. This alias will be removed in a future major version.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IAuditingBuilder AddSimformAuditing(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<AuditOptions>? configure = null) =>
+        services.AddDataAuditing(configuration, configure);
 
     private static AuditingBuilder AddCore(IServiceCollection services)
     {

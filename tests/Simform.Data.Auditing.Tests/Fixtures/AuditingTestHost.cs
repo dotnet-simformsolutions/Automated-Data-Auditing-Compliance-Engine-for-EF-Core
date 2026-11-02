@@ -39,7 +39,7 @@ internal sealed class AuditingTestHost : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Warning));
 
-        services.AddSimformAuditing(options =>
+        services.AddDataAuditing(options =>
         {
             options.SourceName = "tests";
             configureAuditing?.Invoke(options);
@@ -56,7 +56,7 @@ internal sealed class AuditingTestHost : IAsyncDisposable
         {
             options
                 .UseSqlite(connection)
-                .AddSimformAuditing(sp);
+                .AddDataAuditing(sp);
 
             // Added after auditing, so test interceptors run after the auditing interceptor.
             configureDbContext?.Invoke(options);

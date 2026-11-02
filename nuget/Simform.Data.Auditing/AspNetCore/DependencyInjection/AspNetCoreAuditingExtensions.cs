@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,14 +19,14 @@ public static class AspNetCoreAuditingServiceCollectionExtensions
     /// <param name="configureAuditing">Optional core auditing options.</param>
     /// <param name="configureAspNetCore">Optional header and claim options.</param>
     /// <returns>The auditing builder, for further registration.</returns>
-    public static IAuditingBuilder AddSimformAuditingForAspNetCore(
+    public static IAuditingBuilder AddDataAuditingForAspNetCore(
         this IServiceCollection services,
         Action<AuditOptions>? configureAuditing = null,
         Action<AspNetCoreAuditOptions>? configureAspNetCore = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var builder = services.AddSimformAuditing(configureAuditing);
+        var builder = services.AddDataAuditing(configureAuditing);
         return Configure(services, builder, configureAspNetCore);
     }
 
@@ -36,7 +37,7 @@ public static class AspNetCoreAuditingServiceCollectionExtensions
     /// <param name="configuration">The section to bind, typically <c>Auditing</c>.</param>
     /// <param name="configureAspNetCore">Optional header and claim options.</param>
     /// <returns>The auditing builder, for further registration.</returns>
-    public static IAuditingBuilder AddSimformAuditingForAspNetCore(
+    public static IAuditingBuilder AddDataAuditingForAspNetCore(
         this IServiceCollection services,
         IConfiguration configuration,
         Action<AspNetCoreAuditOptions>? configureAspNetCore = null)
@@ -44,9 +45,35 @@ public static class AspNetCoreAuditingServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var builder = services.AddSimformAuditing(configuration);
+        var builder = services.AddDataAuditing(configuration);
         return Configure(services, builder, configureAspNetCore);
     }
+
+    /// <summary>Former name of <see cref="AddDataAuditingForAspNetCore(IServiceCollection, Action{AuditOptions}?, Action{AspNetCoreAuditOptions}?)"/>.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureAuditing">Optional core auditing options.</param>
+    /// <param name="configureAspNetCore">Optional header and claim options.</param>
+    /// <returns>The auditing builder, for further registration.</returns>
+    [Obsolete("Renamed to AddDataAuditingForAspNetCore in 3.0.0. This alias will be removed in a future major version.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IAuditingBuilder AddSimformAuditingForAspNetCore(
+        this IServiceCollection services,
+        Action<AuditOptions>? configureAuditing = null,
+        Action<AspNetCoreAuditOptions>? configureAspNetCore = null) =>
+        services.AddDataAuditingForAspNetCore(configureAuditing, configureAspNetCore);
+
+    /// <summary>Former name of <see cref="AddDataAuditingForAspNetCore(IServiceCollection, IConfiguration, Action{AspNetCoreAuditOptions}?)"/>.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The section to bind, typically <c>Auditing</c>.</param>
+    /// <param name="configureAspNetCore">Optional header and claim options.</param>
+    /// <returns>The auditing builder, for further registration.</returns>
+    [Obsolete("Renamed to AddDataAuditingForAspNetCore in 3.0.0. This alias will be removed in a future major version.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IAuditingBuilder AddSimformAuditingForAspNetCore(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<AspNetCoreAuditOptions>? configureAspNetCore = null) =>
+        services.AddDataAuditingForAspNetCore(configuration, configureAspNetCore);
 
     private static IAuditingBuilder Configure(
         IServiceCollection services,

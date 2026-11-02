@@ -43,7 +43,7 @@ internal sealed class SqlServerAuditingTestHost : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Warning));
 
-        services.AddSimformAuditing(options =>
+        services.AddDataAuditing(options =>
         {
             options.SourceName = "sqlserver-integration-tests";
             configureAuditing?.Invoke(options);
@@ -58,7 +58,7 @@ internal sealed class SqlServerAuditingTestHost : IAsyncDisposable
 
         services.AddDbContext<TestDbContext>((sp, options) => options
             .UseSqlServer(SqlServerAvailability.ConnectionString)
-            .AddSimformAuditing(sp));
+            .AddDataAuditing(sp));
 
         return Task.FromResult(new SqlServerAuditingTestHost(services.BuildServiceProvider(), correlationId));
     }

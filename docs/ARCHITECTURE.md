@@ -76,7 +76,7 @@ Owns: change detection, snapshotting, key resolution, redaction, JSON serializat
 Knows nothing about: HTTP, claims, middleware, SQL Server.
 
 ### `Simform.Data.Auditing.AspNetCore`
-Owns: `HttpContextCurrentUserProvider`, `HttpContextCorrelationIdProvider`, `CorrelationIdMiddleware`, and the `AddSimformAuditingForAspNetCore()` registration that wires them in.
+Owns: `HttpContextCurrentUserProvider`, `HttpContextCorrelationIdProvider`, `CorrelationIdMiddleware`, and the `AddDataAuditingForAspNetCore()` registration that wires them in.
 That is its entire surface area. It contains no auditing logic.
 
 ### `Simform.Data.Auditing.Demo.Api`
@@ -215,13 +215,13 @@ public enum SensitiveValueBehavior { Mask, Omit }
 
 ```csharp
 // Core — host-agnostic
-services.AddSimformAuditing(options => { /* ... */ })
+services.AddDataAuditing(options => { /* ... */ })
         .WithCurrentUser<MyCurrentUserProvider>()
         .WithSink<MySink>();
 
 services.AddDbContext<AppDbContext>((sp, o) => o
     .UseSqlServer(cs)
-    .AddSimformAuditing(sp));                   // resolves the SCOPED interceptor correctly
+    .AddDataAuditing(sp));                   // resolves the SCOPED interceptor correctly
 
 // Model
 modelBuilder.ApplyAuditingConfiguration();      // maps AuditEntry + indexes
@@ -229,7 +229,7 @@ modelBuilder.Entity<User>().Property(u => u.PasswordHash).IsAuditIgnored();
 modelBuilder.Entity<Session>().IsAuditIgnored();
 
 // ASP.NET Core
-services.AddSimformAuditingForAspNetCore(o => o.CorrelationHeader = "X-Correlation-ID");
+services.AddDataAuditingForAspNetCore(o => o.CorrelationHeader = "X-Correlation-ID");
 app.UseCorrelationId();
 ```
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using Simform.Data.Auditing;
 using Simform.Data.Auditing.Interception;
@@ -22,7 +23,7 @@ public static class AuditingDbContextOptionsExtensions
     /// <code>
     /// services.AddDbContext&lt;AppDbContext&gt;((sp, o) => o
     ///     .UseSqlServer(connectionString)
-    ///     .AddSimformAuditing(sp));
+    ///     .AddDataAuditing(sp));
     /// </code>
     /// </example>
     /// <remarks>
@@ -30,7 +31,7 @@ public static class AuditingDbContextOptionsExtensions
     /// constructed interceptor is a singleton that captures the scoped services it was built with,
     /// so every audit row is attributed to whichever user happened to be first.
     /// </remarks>
-    public static DbContextOptionsBuilder AddSimformAuditing(
+    public static DbContextOptionsBuilder AddDataAuditing(
         this DbContextOptionsBuilder builder,
         IServiceProvider serviceProvider)
     {
@@ -39,11 +40,22 @@ public static class AuditingDbContextOptionsExtensions
 
         var interceptor = serviceProvider.GetService<AuditSaveChangesInterceptor>()
             ?? throw new AuditingConfigurationException(
-                "The auditing services are not registered. Call services.AddSimformAuditing(...) "
+                "The auditing services are not registered. Call services.AddDataAuditing(...) "
                 + "before AddDbContext.");
 
         return builder.AddInterceptors(
             interceptor,
             serviceProvider.GetRequiredService<AuditImmutabilityInterceptor>());
     }
+
+    /// <summary>Former name of <see cref="AddDataAuditing(DbContextOptionsBuilder, IServiceProvider)"/>.</summary>
+    /// <param name="builder">The options builder.</param>
+    /// <param name="serviceProvider">The scoped provider handed to the <c>AddDbContext</c> callback.</param>
+    /// <returns>The same builder, for chaining.</returns>
+    [Obsolete("Renamed to AddDataAuditing in 3.0.0. This alias will be removed in a future major version.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static DbContextOptionsBuilder AddSimformAuditing(
+        this DbContextOptionsBuilder builder,
+        IServiceProvider serviceProvider) =>
+        builder.AddDataAuditing(serviceProvider);
 }

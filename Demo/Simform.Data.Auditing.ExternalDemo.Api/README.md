@@ -58,7 +58,7 @@ modelBuilder.ApplyAuditingConfiguration(configure: audit => audit.ToTable("Audit
 [`Program.cs`](Program.cs):
 
 ```csharp
-builder.Services.AddSimformAuditingForAspNetCore(
+builder.Services.AddDataAuditingForAspNetCore(
     configureAuditing: o => o.SourceName = "Simform.Data.Auditing.ExternalDemo.Api",
     configureAspNetCore: o => o.CorrelationHeader = "X-Correlation-ID");
 
@@ -68,7 +68,7 @@ builder.Services.AddScoped<ICurrentUserProvider, DevelopmentCurrentUserProvider>
 
 builder.Services.AddDbContext<HrDbContext>((sp, options) => options
     .UseSqlServer(builder.Configuration.GetConnectionString("Hr"))
-    .AddSimformAuditing(sp));
+    .AddDataAuditing(sp));
 ```
 
 ## Simulating different users

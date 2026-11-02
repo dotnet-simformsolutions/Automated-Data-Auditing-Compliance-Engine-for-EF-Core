@@ -26,9 +26,9 @@ DENY  UPDATE, DELETE ON dbo.AuditEntries TO audit_writer;
 GO
 
 -- 2. Put the application's principal in that role.
---    Replace 'SimformAuditingDemoApp' with the login your application connects as.
+--    Replace 'YourAppLogin' with the login your application connects as.
 --
--- ALTER ROLE audit_writer ADD MEMBER [SimformAuditingDemoApp];
+-- ALTER ROLE audit_writer ADD MEMBER [YourAppLogin];
 -- GO
 
 -- 3. Deny directly on the application principal as well.
@@ -38,9 +38,9 @@ GO
 --    the fixed roles themselves ("Cannot grant, deny or revoke permissions to or from special
 --    roles"), so the deny has to name the principal, not db_datawriter.
 --
---    Replace 'SimformAuditingDemoApp' with the login your application connects as.
+--    Replace 'YourAppLogin' with the login your application connects as.
 --
--- DENY UPDATE, DELETE ON dbo.AuditEntries TO [SimformAuditingDemoApp];
+-- DENY UPDATE, DELETE ON dbo.AuditEntries TO [YourAppLogin];
 -- GO
 --
 --    A sysadmin or the database owner still bypasses all of this. Permissions constrain the

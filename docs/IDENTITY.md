@@ -22,7 +22,7 @@ public interface ICorrelationIdProvider
 Both are resolved from DI **once per `SaveChanges`**, by the scoped
 `AuditSaveChangesInterceptor` (see [ARCHITECTURE.md §7.4](ARCHITECTURE.md)). Neither interface
 mentions HTTP, claims, a specific identity provider, or even the word "authentication" — the
-auditing pipeline itself has no opinion on any of that. `AddSimformAuditing(...)` — the
+auditing pipeline itself has no opinion on any of that. `AddDataAuditing(...)` — the
 registration used by a non-web host — depends only on `ICurrentUserProvider`, an interface with no
 knowledge of `HttpContext`; nothing about the interceptor's own logic changes based on where the
 implementation it's given comes from.
@@ -81,7 +81,7 @@ mechanism." Three things make that true rather than aspirational:
 2. **The default ASP.NET Core implementation reads a *configurable list* of claim types**, not one
    hard-coded claim name (§3). The same implementation works whether the token came from an OpenID
    Connect provider, Entra ID, a custom JWT issuer, or ASP.NET Core Identity's cookie claims.
-3. **`ICurrentUserProvider` itself — the interface `AddSimformAuditing` actually depends on — still
+3. **`ICurrentUserProvider` itself — the interface `AddDataAuditing` actually depends on — still
    knows nothing about `ClaimsPrincipal`.** Through `1.0.0` this was also a hard assembly boundary:
    the core package couldn't reference `ClaimsPrincipal` even if it wanted to, because that type
    lived in a separate `Simform.Data.Auditing.AspNetCore` package it didn't reference. That package
@@ -134,7 +134,7 @@ of those but not the other. The list handles both, and the same mechanism lets E
 claim work with no code change:
 
 ```csharp
-builder.Services.AddSimformAuditingForAspNetCore(configureAspNetCore: o =>
+builder.Services.AddDataAuditingForAspNetCore(configureAspNetCore: o =>
 {
     o.UserIdClaimTypes.Clear();
     o.UserIdClaimTypes.Add("oid");   // Entra ID's object id, not a name this package hard-codes
@@ -193,7 +193,7 @@ in `AuditContextTests.Concurrent_flows_do_not_see_each_others_scope`.
 ### Background jobs / message consumers
 
 ```csharp
-services.AddSimformAuditing(...).WithCurrentUser<AmbientCurrentUserProvider>();
+services.AddDataAuditing(...).WithCurrentUser<AmbientCurrentUserProvider>();
 // ICorrelationIdProvider left as the default ActivityCorrelationIdProvider — it already checks
 // AuditContext.CurrentCorrelationId before falling back to Activity.Current or generating one.
 ```
@@ -217,7 +217,7 @@ The same mechanism, for a program with no message loop at all:
 
 ```csharp
 var services = new ServiceCollection();
-services.AddSimformAuditing(o => o.SourceName = "MyApp.MigrationTool")
+services.AddDataAuditing(o => o.SourceName = "MyApp.MigrationTool")
         .WithCurrentUser<StaticCurrentUserProvider>();   // one fixed principal for the whole run
 services.AddSingleton(new AuditUser("system:migration-tool"));
 ```
@@ -261,7 +261,7 @@ using Simform.Data.Auditing;
 var builder = WebApplication.CreateBuilder(args);
 
 // ── Current user provider + correlation id provider + audit options, together ──────────────────
-builder.Services.AddSimformAuditingForAspNetCore(
+builder.Services.AddDataAuditingForAspNetCore(
     configureAuditing: o =>
     {
         o.SourceName = "MyApp.Api";
@@ -282,13 +282,13 @@ builder.Services.AddSimformAuditingForAspNetCore(
         o.TenantClaimTypes.Add("tid");
     });
 
-// AddSimformAuditingForAspNetCore already registered HttpContextCurrentUserProvider and
+// AddDataAuditingForAspNetCore already registered HttpContextCurrentUserProvider and
 // HttpContextCorrelationIdProvider as ICurrentUserProvider / ICorrelationIdProvider. Nothing further
 // is needed unless a provider is being overridden (see §4 for the worker/console equivalents).
 
 builder.Services.AddDbContext<AppDbContext>((sp, options) => options
     .UseSqlServer(builder.Configuration.GetConnectionString("Default"))
-    .AddSimformAuditing(sp));   // scoped — see ARCHITECTURE.md §7.4 for why this overload matters
+    .AddDataAuditing(sp));   // scoped — see ARCHITECTURE.md §7.4 for why this overload matters
 
 builder.Services.AddAuthentication(/* your scheme */);
 builder.Services.AddAuthorization();
@@ -313,7 +313,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 ```
 
 That is the complete configuration surface: one call registers both providers and the correlation
-middleware wiring, `AddSimformAuditing(sp)` attaches the interceptors, and `ApplyAuditingConfiguration`
+middleware wiring, `AddDataAuditing(sp)` attaches the interceptors, and `ApplyAuditingConfiguration`
 maps the table. No controller or service anywhere in the application references auditing at all.
 
 The demo API in this repository (

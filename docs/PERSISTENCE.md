@@ -153,7 +153,7 @@ second connection, no distributed transaction, and no dependency on relational A
 Reaching the update entry behind an `EntityEntry` uses an EF Core internal API (`EF1001`), so the sink
 is pinned to EF Core 10 and must be re-verified on each EF major version.
 
-Replace it with `AddSimformAuditing(...).WithSink<T>()` to write somewhere else — a separate audit
+Replace it with `AddDataAuditing(...).WithSink<T>()` to write somewhere else — a separate audit
 database, a queue, a file. Note what that costs before doing it: a sink on a different connection
 gives up single-transaction atomicity (§6) unless you accept a distributed transaction.
 

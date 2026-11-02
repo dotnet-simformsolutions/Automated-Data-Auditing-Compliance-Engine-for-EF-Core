@@ -19,7 +19,7 @@ namespace Simform.Data.Auditing.Interception;
 /// <para><b>Register this as scoped.</b> Constructing it directly and handing the instance to
 /// <c>AddInterceptors</c> makes it a singleton that captures whatever scoped services it was built
 /// with — so every audit row ends up attributed to the first user who hit the process. Use
-/// <c>AddSimformAuditing(serviceProvider)</c> on the <see cref="DbContextOptionsBuilder"/>.</para>
+/// <c>AddDataAuditing(serviceProvider)</c> on the <see cref="DbContextOptionsBuilder"/>.</para>
 /// <para><b>Capture happens in two phases</b>, because neither phase alone has all the information:
 /// original values only exist before the batch runs, while store-generated keys, computed columns
 /// and row versions only exist after it.</para>
@@ -88,7 +88,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 "AuditFailureMode.FailOpen requires an IAuditFailureHandler to be registered. "
                 + "Continuing to serve requests when the audit store is unavailable is a legitimate "
                 + "choice; losing the records silently is not, so they must have somewhere to go. "
-                + "Register one with AddSimformAuditing(...).WithFailureHandler<T>().");
+                + "Register one with AddDataAuditing(...).WithFailureHandler<T>().");
         }
     }
 
