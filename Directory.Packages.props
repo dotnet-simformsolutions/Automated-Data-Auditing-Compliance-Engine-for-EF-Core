@@ -1,0 +1,55 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!--
+      Off, deliberately. When on, NuGet pins every *transitively* resolved package's version for
+      reproducibility — but it also leaks those pins into a packed project's .nuspec as extra
+      top-level <dependency> entries the library was never directly referencing (a known
+      CPM + dotnet-pack interaction). Every package version in this repo already comes from the
+      shared $(EfCoreVersion)/$(ExtensionsVersion) properties below, so there is no real drift this
+      would guard against — and turning it off is what keeps "only required dependencies are
+      included" true of the packed output.
+    -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <EfCoreVersion Condition="'$(EfCoreVersion)' == ''">10.0.12</EfCoreVersion>
+    <ExtensionsVersion>10.0.12</ExtensionsVersion>
+  </PropertyGroup>
+
+  <ItemGroup Label="EF Core">
+    <!-- Bounded above: DbContextAuditSink reaches EF's update entries through an internal API
+         (EF1001), which may change in any major release. The packed nuspec therefore says
+         [10.0.12, 11.0.0), and CI also builds against the newest EF 10 patch (ci.yml). Raise the
+         bound only after the suite passes on the new major version. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="[$(EfCoreVersion), 11.0.0)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfCoreVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EfCoreVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="$(EfCoreVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Extensions">
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="$(ExtensionsVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Shouldly" Version="4.3.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Security pins">
+    <!-- Microsoft.Data.SqlClient 6.1.x (via EF Core SqlServer, test-only) pulls 9.0.11, which has
+         known vulnerabilities (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx). Pinned to a patched
+         release; the shipped package does not depend on it. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+  </ItemGroup>
+
+</Project>

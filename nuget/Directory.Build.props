@@ -1,0 +1,54 @@
+<Project>
+
+  <!-- Inherit the repository-wide defaults, then layer packaging on top. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup Label="Packaging">
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Authors>Simform Solutions</Authors>
+    <Company>Simform Solutions</Company>
+    <Copyright>Copyright (c) Simform Solutions</Copyright>
+
+    <!--
+      PENDING LEGAL SIGN-OFF — see LICENSE and docs/RELEASE-CHECKLIST.md. Simform legal/leadership
+      must approve the license before the repository is made public or another version is
+      published. Note that versions up to 2.0.0 are already on nuget.org with MIT in their metadata,
+      and nuget.org only allows unlisting, not deletion. Update this and LICENSE together.
+    -->
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>efcore;entity-framework;audit;auditing;audit-trail;interceptor</PackageTags>
+
+    <!-- 3.0.0: sensitive-name masking is on by default, which changes what existing consumers'
+         audit rows contain, so this is a major bump. Also: transaction-lifecycle, fail-open/closed,
+         complex-type and bulk-operation fixes (see IMPLEMENTATION-NOTES.md).
+         2.0.0: Simform.Data.Auditing.AspNetCore merged into this package. -->
+    <VersionPrefix>3.0.0</VersionPrefix>
+
+    <!-- The Simform-owned repository. Keep in sync with the absolute links in README.md, which is
+         also the nuget.org package page, and with the trusted-publishing policy on nuget.org. -->
+    <RepositoryUrl>https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
+
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Packs the repository-root README, not a separate per-project copy — one file serves both the
+      GitHub repo homepage and the nuget.org package page, so the two can never drift apart. Every
+      link inside it is an absolute GitHub URL rather than a repo-relative path, because the nuget.org
+      page serves only what is packed, not the rest of the repository. If images are added to the
+      README again, pack them alongside it at the same relative path, and use example.com data only:
+      whatever is packed is public and permanent on nuget.org.
+    -->
+    <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildThisFileDirectory)../README.md')" />
+    <None Include="$(MSBuildThisFileDirectory)../LICENSE" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildThisFileDirectory)../LICENSE')" />
+  </ItemGroup>
+
+</Project>

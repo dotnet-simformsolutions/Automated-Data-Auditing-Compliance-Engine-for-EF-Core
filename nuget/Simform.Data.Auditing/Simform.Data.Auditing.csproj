@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Simform.Data.Auditing</RootNamespace>
+    <PackageId>Simform.Data.Auditing</PackageId>
+    <Description>
+      Automatic audit trails for EF Core 10. Captures Added, Modified and Deleted entities through a
+      SaveChangesInterceptor and writes immutable audit records with old/new value JSON snapshots.
+      Includes ASP.NET Core integration (HttpContext-backed user and correlation-id resolution) in
+      the Simform.Data.Auditing.AspNetCore namespace.
+    </Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- EF Core is not part of any shared framework, so it stays an explicit dependency. The four
+         Microsoft.Extensions.* packages this project used to reference explicitly are removed below
+         — NuGet's package-pruning check (NU1510) flagged them as redundant once the
+         FrameworkReference below is present: Microsoft.AspNetCore.App's shared framework already
+         supplies those exact assemblies, so referencing them again added nothing but noise. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ASP.NET Core integration lives in this same package now (see IMPLEMENTATION-NOTES.md).
+         FrameworkReference, not PackageReference: no extra NuGet packages are added to a consumer,
+         since the shared framework is already part of any ASP.NET Core install. Any consumer that
+         is not a web app — a console tool, a Worker Service, an isolated-mode Azure Function — now
+         also pulls this in, even though it never uses Simform.Data.Auditing.AspNetCore's types;
+         that trade-off is what the two-package split existed to avoid. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- So the test project can exercise HttpContextCorrelationIdProvider's internal Resolve()
+         chain directly, without needing a full HttpContextAccessor for every fallback-chain case. -->
+    <InternalsVisibleTo Include="Simform.Data.Auditing.Tests" />
+  </ItemGroup>
+
+</Project>

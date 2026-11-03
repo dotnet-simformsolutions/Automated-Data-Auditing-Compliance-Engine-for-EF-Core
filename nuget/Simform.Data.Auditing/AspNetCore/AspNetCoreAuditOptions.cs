@@ -1,0 +1,58 @@
+using System.Security.Claims;
+
+namespace Simform.Data.Auditing.AspNetCore;
+
+/// <summary>
+/// Configures how the acting user and the correlation identifier are read from an HTTP request.
+/// </summary>
+public sealed class AspNetCoreAuditOptions
+{
+    /// <summary>The configuration section this binds to by convention.</summary>
+    public const string SectionName = "Auditing:AspNetCore";
+
+    /// <summary>The request header carrying an inbound correlation identifier.</summary>
+    public string CorrelationHeader { get; set; } = "X-Correlation-ID";
+
+    /// <summary>Whether to echo the correlation identifier back on the response.</summary>
+    public bool EchoCorrelationHeader { get; set; } = true;
+
+    /// <summary>
+    /// The maximum accepted length of an inbound correlation identifier.
+    /// </summary>
+    /// <remarks>
+    /// The header is attacker-controlled, so it is length- and character-checked before being stored
+    /// or written to a log.
+    /// </remarks>
+    public int MaxCorrelationIdLength { get; set; } = 128;
+
+    /// <summary>
+    /// Claim types consulted, in order, for the user identifier.
+    /// </summary>
+    /// <remarks>
+    /// <c>sub</c> comes first because it is the OpenID Connect subject identifier and is stable;
+    /// <see cref="ClaimTypes.NameIdentifier"/> is the mapped equivalent under the default claim
+    /// mapping.
+    /// </remarks>
+    public IList<string> UserIdClaimTypes { get; } =
+    [
+        "sub",
+        ClaimTypes.NameIdentifier,
+    ];
+
+    /// <summary>Claim types consulted, in order, for the user display name.</summary>
+    public IList<string> UserNameClaimTypes { get; } =
+    [
+        "preferred_username",
+        "name",
+        ClaimTypes.Name,
+        ClaimTypes.Email,
+    ];
+
+    /// <summary>Claim types consulted, in order, for the tenant identifier.</summary>
+    public IList<string> TenantClaimTypes { get; } =
+    [
+        "tid",
+        "tenant_id",
+        "tenantId",
+    ];
+}

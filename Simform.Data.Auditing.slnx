@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/nuget/">
+    <Project Path="nuget/Simform.Data.Auditing/Simform.Data.Auditing.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Simform.Data.Auditing.Tests/Simform.Data.Auditing.Tests.csproj" />
+  </Folder>
+</Solution>
