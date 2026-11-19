@@ -766,3 +766,67 @@ reason for the major bump, and word matching (AUD-001) widens the same change.
 Test suite after these fixes: **186 tests** — 173 on SQLite in-memory, 13 SQL Server integration.
 186/186 passed against a real SQL Server, and again with EF Core 10.0.14; with no server reachable,
 173 pass and 13 skip.
+
+## 18. 3.1.0 — code and security review fixes
+
+An evidence-based review (`review/Simform.Data.Auditing_Review_2026-11-18.html`) reproduced five
+defects with probes against SQLite and SQL Server 2022 and raised findings `SDA-001` to `SDA-008`.
+All are addressed below. **Version `3.1.0`**: new public API (`ForEntity`, `ForEntityType`,
+`BulkOperationMaxRows`, `[AuditScopeIndependent]`) and no schema change. Every behaviour change
+turns a previously silent wrong result into a correct write or an explicit error.
+
+1. **SDA-001 / SDA-002 — Over-long values are fitted to their columns instead of failing the
+   write.** A 300-character string key (legal in `nvarchar(450)`), a composite key of two
+   130-character parts, a 300-character name claim or a correlation id above 128 characters used to
+   overflow `EntityId`/`UserName`/`CorrelationId` and, fail-closed, roll the business write back on
+   SQL Server. New `Internal/AuditColumnFitter` reads each bounded column's maximum length from the
+   model (so `configure` overrides are honoured), and stores an over-long value as a readable prefix +
+   `#~` + its SHA-256 — deterministic, indexable, within the column — keeping the full value in
+   `MetadataJson` as `full{Column}`. An over-long `EntityKeyJson` becomes `NULL` with
+   `fullEntityKeyJson`, since a hashed prefix is not valid JSON. Applied to interceptor and bulk
+   records alike. `MaxCorrelationIdLength` deliberately keeps no upper bound: a raised limit can no
+   longer break a write.
+2. **SDA-003 — Bulk operations match on the values they read.** Each `DELETE`/`UPDATE` statement
+   is restricted by key (an index seek) and then, per row, by the values just read: the entity's
+   concurrency tokens if it has any, otherwise every audited, comparable scalar column, all
+   parameterised. A concurrent change to any of them makes the affected count differ, so
+   `AuditConcurrencyException` replaces the stale old values and the misattribution the probe
+   showed (another session's change recorded under this caller's name). Owned and complex parts are
+   covered through a concurrency token. The README claim this contradicted is now true.
+3. **SDA-005 — Bulk operations run in bounded chunks.** Keys are read first; then up to 500 rows per
+   chunk (fewer for wide rows) are loaded, written, re-read and audited, then released. All chunks
+   share one transaction. The change tracker never holds more than one chunk plus its records
+   (`BulkConcurrencyTests.The_change_tracker_holds_at_most_one_chunk...`); peak working set for a
+   100,000-row SQLite delete fell from 757 MB to 332 MB, most of the rest being the in-memory
+   database itself. Write statements cover 50 rows: the per-row value check grows with rows², and
+   10/50/100/167/333 were measured. The price of exact old values is time: about 15.6 s against
+   9.7 s for that delete (most of either is one audit `INSERT` per row). New
+   `AuditOptions.BulkOperationMaxRows` (default `null`) refuses an oversized call before writing.
+4. **SDA-004 — Shared-options contexts are verified.** `AddDbContextPool`,
+   `AddPooledDbContextFactory`, a singleton `AddDbContextFactory` and root resolution build options
+   once from the root provider; a scoped custom user provider then silently attributed every row to
+   one scope (probe: `UserId = null` for three different users in Production) and Development threw
+   an unexplained scope-validation error. `AddDataAuditing(sp)` now recognises the root provider
+   (`Internal/AuditRootScope`), resolves the shared interceptor from one long-lived scope, and
+   requires every provider, enricher, sink and failure handler it holds to carry the new
+   `[AuditScopeIndependent]` attribute — all built-ins do — or throws `AuditingConfigurationException`
+   naming them. A pooled context re-checks once on save, for containers where the root cannot be
+   recognised. Pooling with the built-in providers now works in Development too. See
+   [IDENTITY.md §8](IDENTITY.md#8-dbcontext-pooling-and-factories).
+5. **SDA-006 — Hand-made audit records are refused.** `AuditImmutabilityInterceptor` now also
+   rejects an `Added` `AuditEntry` unless the pipeline is writing it (an internal `AsyncLocal`
+   sink-write scope around every sink call, so custom sinks that save through a context still work)
+   or the caller is inside `AuditSuppressionScope` (import and migration tooling).
+6. **SDA-007 — Exact lookups.** `AuditEntryQueryExtensions.ForEntity<T>(db, keyValues)`,
+   `ForEntity(db, entity)` and `ForEntityType<T>(db)` compute the stored type name and canonical
+   (fitted) id and filter by equality — an index seek — replacing the README's
+   `EntityType.EndsWith(...)` pattern, which scanned and also matched `ContractEmployee`. README and
+   demo updated.
+7. **SDA-008 (partial) — CI SQL Server image pinned by digest.** EF Core 11 support remains a
+   separate, deliberate major (the sink's `EF1001` dependency must be re-verified).
+
+Tests: 227 (210 SQLite + 17 SQL Server), all passing against SQL Server 2022, up from 186. New:
+`ColumnFittingTests`, `BulkConcurrencyTests`, `SharedOptionsTests`, `AuditTrailIntegrityTests`,
+`SqlServerHardeningTests`. One existing assertion changed by design:
+`Bulk_update_reads_new_values_in_chunks_not_row_by_row` now allows the keys `SELECT` plus two per
+chunk.

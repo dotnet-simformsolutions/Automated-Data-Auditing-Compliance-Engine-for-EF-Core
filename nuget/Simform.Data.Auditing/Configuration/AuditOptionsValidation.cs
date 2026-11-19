@@ -26,6 +26,13 @@ internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions>
                 + $"{AuditOptions.MinimumMaxValueLength}.");
         }
 
+        if (options.BulkOperationMaxRows is <= 0)
+        {
+            failures.Add(
+                $"{nameof(AuditOptions.BulkOperationMaxRows)} is {options.BulkOperationMaxRows}; it must be "
+                + "greater than zero, or null for no limit.");
+        }
+
         if (options.MaskText is null)
         {
             failures.Add($"{nameof(AuditOptions.MaskText)} must not be null.");

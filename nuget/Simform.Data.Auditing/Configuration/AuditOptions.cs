@@ -57,6 +57,18 @@ public sealed class AuditOptions
     public const int MinimumMaxValueLength = 16;
 
     /// <summary>
+    /// The most rows a single <see cref="AuditedBulkOperations"/> call may affect, or
+    /// <see langword="null"/> (the default) for no limit.
+    /// </summary>
+    /// <remarks>
+    /// Checked after the affected keys are read and before anything is written, so an oversized
+    /// operation fails with an <see cref="InvalidOperationException"/> and changes nothing. Memory is
+    /// bounded by the chunk size either way; this limit bounds the length of the transaction and the
+    /// number of audit rows one call can produce. Must be greater than zero when set.
+    /// </remarks>
+    public int? BulkOperationMaxRows { get; set; }
+
+    /// <summary>
     /// Names treated as sensitive, matched by word and case-insensitively. Pre-populated with
     /// <see cref="AuditingDefaults.CommonSensitivePropertyNames"/>.
     /// </summary>

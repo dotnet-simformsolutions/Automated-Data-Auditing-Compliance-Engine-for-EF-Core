@@ -33,7 +33,8 @@ internal sealed class SqlServerAuditingTestHost : IAsyncDisposable
 
     public static Task<SqlServerAuditingTestHost> CreateAsync(
         Action<AuditOptions>? configureAuditing = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<DbContextOptionsBuilder>? configureDbContext = null)
     {
         // Unique per host, not a fixed literal like the SQLite tier's "corr-1" — this database is
         // shared across every test in the collection, so a fixed correlation id would let tests
@@ -56,9 +57,14 @@ internal sealed class SqlServerAuditingTestHost : IAsyncDisposable
 
         configureServices?.Invoke(services);
 
-        services.AddDbContext<TestDbContext>((sp, options) => options
-            .UseSqlServer(SqlServerAvailability.ConnectionString)
-            .AddDataAuditing(sp));
+        services.AddDbContext<TestDbContext>((sp, options) =>
+        {
+            options
+                .UseSqlServer(SqlServerAvailability.ConnectionString)
+                .AddDataAuditing(sp);
+
+            configureDbContext?.Invoke(options);
+        });
 
         return Task.FromResult(new SqlServerAuditingTestHost(services.BuildServiceProvider(), correlationId));
     }
@@ -80,6 +86,13 @@ internal sealed class SqlServerAuditingTestHost : IAsyncDisposable
     }
 
     /// <summary>Runs work in a fresh scope with access to the scope's services.</summary>
+    public async Task<T> InScopeAsync<T>(Func<TestDbContext, IServiceProvider, Task<T>> work)
+    {
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TestDbContext>();
+        return await work(db, scope.ServiceProvider);
+    }
+
     public async Task InScopeAsync(Func<TestDbContext, IServiceProvider, Task> work)
     {
         using var scope = _services.CreateScope();

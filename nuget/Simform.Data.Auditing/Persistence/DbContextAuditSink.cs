@@ -25,6 +25,7 @@ namespace Simform.Data.Auditing;
 /// touched, and no <c>SaveChanges</c> interceptor runs for the write.
 /// </para>
 /// </remarks>
+[AuditScopeIndependent]
 public sealed class DbContextAuditSink : IAuditSink
 {
     /// <inheritdoc />

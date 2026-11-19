@@ -22,7 +22,17 @@ internal static class AuditKeyFormatter
     /// </summary>
     /// <param name="entry">The entry to read key values from.</param>
     /// <param name="keyProperties">The key properties, in key order.</param>
-    public static string Format(EntityEntry entry, IReadOnlyList<IProperty> keyProperties)
+    public static string Format(EntityEntry entry, IReadOnlyList<IProperty> keyProperties) =>
+        Format(keyProperties, i => entry.Property(keyProperties[i].Name).CurrentValue);
+
+    /// <summary>
+    /// Formats key values supplied directly, in key order — the same canonical form as
+    /// <see cref="Format(EntityEntry, IReadOnlyList{IProperty})"/>, so a reader can compute the
+    /// <see cref="AuditEntry.EntityId"/> to look up without a tracked entity.
+    /// </summary>
+    /// <param name="keyProperties">The key properties, in key order.</param>
+    /// <param name="valueAt">Returns the value of the key property at the given index.</param>
+    public static string Format(IReadOnlyList<IProperty> keyProperties, Func<int, object?> valueAt)
     {
         if (keyProperties.Count == 0)
         {
@@ -32,7 +42,7 @@ internal static class AuditKeyFormatter
         if (keyProperties.Count == 1)
         {
             // The common case stays readable and directly joinable.
-            return FormatValue(entry.Property(keyProperties[0].Name).CurrentValue);
+            return FormatValue(valueAt(0));
         }
 
         var builder = new StringBuilder(64);
@@ -43,10 +53,9 @@ internal static class AuditKeyFormatter
                 builder.Append('|');
             }
 
-            var property = keyProperties[i];
-            Escape(builder, property.Name);
+            Escape(builder, keyProperties[i].Name);
             builder.Append('=');
-            Escape(builder, FormatValue(entry.Property(property.Name).CurrentValue));
+            Escape(builder, FormatValue(valueAt(i)));
         }
 
         return builder.ToString();

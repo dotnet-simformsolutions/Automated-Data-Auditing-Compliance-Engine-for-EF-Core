@@ -101,6 +101,28 @@ unambiguous. `EntityKeyJson` carries the typed form for machine consumption.
 indexed and joined against, so it must render identically every time regardless of how snapshots are
 styled.
 
+### Values longer than their column
+
+A key is legal in the business table long before it is too long for `EntityId`: EF maps a string
+key to `nvarchar(450)` on SQL Server, and a composite key's `Name=Value|Name=Value` form is longer
+than its parts. The same holds for identity values — a name claim, a tenant id, a correlation header.
+An insert that overflows a column fails, and fail-closed, that failure rolls the business write back
+with it: the entity simply could not be saved.
+
+So every bounded column is **fitted** before the insert, to the maximum length the model declares
+(the defaults in §1, or whatever `ApplyAuditingConfiguration(configure: ...)` sets — the limits are
+read from the model, so an override is honoured automatically):
+
+| Column | Over-long value is stored as | Full value kept in `MetadataJson` as |
+|---|---|---|
+| `EntityId`, `EntityType`, `ClrTypeName`, `UserId`, `UserName`, `TenantId`, `CorrelationId`, `TraceId`, `Source` | the first *n* − 66 characters, then `#~`, then the 64-hex-digit SHA-256 of the whole value | `full{Column}` — `fullEntityId`, `fullUserName`, … |
+| `EntityKeyJson` | `NULL` (it may be mapped to a native JSON type, which a hashed prefix would not satisfy) | `fullEntityKeyJson` |
+
+The fitted form is deterministic — the same key always maps to the same stored `EntityId` — so an
+entity's history stays together, a long correlation id still groups its request, and the lookup
+helpers (`ForEntity<T>(db, key)`) apply the same rule to find it. A surrogate pair is never split.
+Values that fit are stored exactly as before and add nothing to the metadata.
+
 ---
 
 ## 4. How entries are persisted
@@ -244,15 +266,24 @@ await strategy.ExecuteAsync(async () =>
 
 **Set-based operations.** `ExecuteUpdate`, `ExecuteDelete` and raw SQL never reach `SaveChanges`, so
 the auditing interceptor never sees them. Use `AuditedBulkOperations`, which wraps the read, the operation and the
-audit write in one transaction. The DML is restricted to exactly the primary keys that were read
-(ANDed with your predicate, in chunks), and if the affected count differs from the audited count it
-throws `AuditConcurrencyException` and nothing is kept — rolled back if the package owns the
-transaction; roll back yourself otherwise. A caller's transaction is used as found, so for strict
-protection against stale old values run it inside your own `RepeatableRead`/`Serializable`
-transaction. A targeted row tracked with unsaved edits is refused (`InvalidOperationException`);
-rows tracked without changes are reloaded before capture. After an update, new values are re-read
-in key chunks (500 single-column keys, 50 composite) rather than one reload per row; rows the caller
-was already tracking are reloaded in place, so the caller's instances stay current.
+audit write in one transaction. It reads the affected keys, then works in chunks of up to 500 rows
+(fewer for wide rows): load the chunk's old values, write, re-read new values for an update, write
+the chunk's audit records, release the rows — so memory is bounded by the chunk, not the operation.
+
+Each write statement (50 rows) is restricted to the keys that were read, ANDed with your predicate,
+**and** to the values that were read for each row — the concurrency tokens if the entity has any,
+otherwise every audited scalar column. Matching on values is what makes the old values exact
+without relying on isolation level: a row another transaction removed *or changed* since it was
+read no longer matches, the affected count differs from the audited count, and
+`AuditConcurrencyException` is thrown with nothing kept — rolled back if the package owns the
+transaction; roll back yourself otherwise. A record can therefore never describe a value the row did
+not hold, nor attribute another session's change to this caller. Changes confined to an owned or
+complex part of the row are covered when the entity has a concurrency token; a `rowversion` column
+is the simplest way to cover everything. `AuditOptions.BulkOperationMaxRows` caps how many rows one
+call may affect (checked after the keys are read, before anything is written).
+
+A targeted row tracked with unsaved edits is refused (`InvalidOperationException`); rows tracked
+without changes are reloaded before capture and stay tracked, current, afterwards.
 `AuditedBulkOperations` is not wrapped by `SaveChangesAuditedAsync`: on a retrying strategy, call it
 inside `strategy.ExecuteAsync(...)` with a transaction you open, or it throws
 `AuditingConfigurationException`.
@@ -307,7 +338,7 @@ Four layers, each stopping something the one before it does not.
 | Layer | Mechanism | Stops |
 |---|---|---|
 | Type | `AuditEntry` is sealed with init-only properties | Code that did not mean to |
-| EF | `AuditImmutabilityInterceptor` throws on a `Modified` or `Deleted` entry; `AuditSetBasedWriteGuard` (a query interceptor, attached by `AddDataAuditing(sp)`) throws `AuditEntryImmutableException` for `ExecuteUpdate`/`ExecuteDelete` targeting `AuditEntry`, including a projection over a query that reads it | Tracked edits — a stray `Update`, a cascade delete — and set-based cleanup written against the model |
+| EF | `AuditImmutabilityInterceptor` throws on a `Modified` or `Deleted` entry, and on an `Added` one that application code created (the pipeline's own writes are marked; import tooling can opt in with `AuditSuppressionScope`); `AuditSetBasedWriteGuard` (a query interceptor, attached by `AddDataAuditing(sp)`) throws `AuditEntryImmutableException` for `ExecuteUpdate`/`ExecuteDelete` targeting `AuditEntry`, including a projection over a query that reads it | Tracked edits — a stray `Update`, a cascade delete — hand-made records that would pass for genuine ones, and set-based cleanup written against the model |
 | Schema | `ISJSON` check constraints on every JSON column | Malformed JSON, whatever wrote it |
 | Database | `DENY UPDATE, DELETE` — see [`sql/audit-immutability.sql`](sql/audit-immutability.sql) | Raw SQL (`ExecuteSql`), other tools and applications, a compromised application, a query window |
 

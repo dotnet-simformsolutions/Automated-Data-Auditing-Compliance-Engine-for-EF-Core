@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -92,6 +93,47 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         }
     }
 
+    // ---------------------------------------------------------------- sharing check
+
+    private volatile bool _sharingVerified;
+
+    /// <summary>
+    /// Verifies that this instance can safely be shared by every scope, which is what happens when
+    /// a context's options are built once (pooling, a singleton factory, root resolution).
+    /// </summary>
+    /// <exception cref="AuditingConfigurationException">
+    /// A provider, enricher, sink or failure handler is not marked <see cref="AuditScopeIndependentAttribute"/>.
+    /// </exception>
+    internal void EnsureSafeToShare(Type? contextType)
+    {
+        var unsafeTypes = new List<string>();
+        Check(_userProvider);
+        Check(_correlationProvider);
+        Check(_sink);
+        Check(_failureHandler);
+        foreach (var enricher in _enrichers)
+        {
+            Check(enricher);
+        }
+
+        if (unsafeTypes.Count > 0)
+        {
+            throw new AuditingConfigurationException(
+                AuditingMessages.SharedInterceptorWithScopedProviders(contextType, unsafeTypes));
+        }
+
+        _sharingVerified = true;
+
+        void Check(object? service)
+        {
+            if (service is not null
+                && !service.GetType().IsDefined(typeof(AuditScopeIndependentAttribute), inherit: false))
+            {
+                unsafeTypes.Add(service.GetType().FullName ?? service.GetType().Name);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- phase 1: capture
 
     /// <inheritdoc />
@@ -161,13 +203,16 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         List<AuditEntry> records = [];
         try
         {
-            records = MaterializeRecords(buffer);
+            records = MaterializeRecords(context, buffer);
 
             if (records.Count > 0)
             {
                 try
                 {
-                    _sink.Write(records, new AuditWriteContext(context, buffer.Lease.IsTransactional));
+                    using (AuditSinkWriteScope.Enter())
+                    {
+                        _sink.Write(records, new AuditWriteContext(context, buffer.Lease.IsTransactional));
+                    }
                 }
                 catch (Exception ex) when (ShouldHandle(ex))
                 {
@@ -244,15 +289,18 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         List<AuditEntry> records = [];
         try
         {
-            records = MaterializeRecords(buffer);
+            records = MaterializeRecords(context, buffer);
 
             if (records.Count > 0)
             {
                 try
                 {
-                    await _sink
-                        .WriteAsync(records, new AuditWriteContext(context, buffer.Lease.IsTransactional), cancellationToken)
-                        .ConfigureAwait(false);
+                    using (AuditSinkWriteScope.Enter())
+                    {
+                        await _sink
+                            .WriteAsync(records, new AuditWriteContext(context, buffer.Lease.IsTransactional), cancellationToken)
+                            .ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex) when (ShouldHandle(ex))
                 {
@@ -443,6 +491,15 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         if (!_options.Enabled || AuditSuppressionScope.IsSuppressed)
         {
             return false;
+        }
+
+        // A pooled context's options are built once, so this interceptor serves every request.
+        // AddDataAuditing(sp) normally verifies that at configuration time; this is the backstop for
+        // containers where it cannot tell a root provider from a scope.
+        if (!_sharingVerified
+            && context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.MaxPoolSize is not null)
+        {
+            EnsureSafeToShare(context.GetType());
         }
 
         var captured = Capture(context);
@@ -793,9 +850,15 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
     // ---------------------------------------------------------------- materialize
 
-    private List<AuditEntry> MaterializeRecords(AuditCaptureBuffer buffer)
+    private List<AuditEntry> MaterializeRecords(DbContext context, AuditCaptureBuffer buffer)
     {
         var records = new List<AuditEntry>(buffer.Entries.Count);
+
+        // Every bounded column is fitted to the length the model declares, so a legal business
+        // value can never make the audit insert fail (and, fail-closed, take the change down too).
+        var limits = AuditColumnLimits.For(context.Model);
+        var batch = AuditColumnFitter.FitBatch(
+            limits, buffer.User, buffer.CorrelationId, buffer.TraceId, _options.SourceName);
 
         foreach (var pending in buffer.Entries)
         {
@@ -831,17 +894,20 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                     restrictTo);
             }
 
+            var fitted = AuditColumnFitter.FitRecord(
+                limits, batch, plan.EntityTypeName, plan.ClrTypeName, entityId, entityKeyJson, pending.Metadata);
+
             records.Add(new AuditEntry
             {
                 Id = Guid.CreateVersion7(),
                 TimestampUtc = buffer.Timestamp,
-                UserId = buffer.User?.UserId,
-                UserName = buffer.User?.UserName,
-                TenantId = buffer.User?.TenantId,
-                EntityType = plan.EntityTypeName,
-                ClrTypeName = plan.ClrTypeName,
-                EntityId = entityId,
-                EntityKeyJson = entityKeyJson,
+                UserId = batch.UserId,
+                UserName = batch.UserName,
+                TenantId = batch.TenantId,
+                EntityType = fitted.EntityType,
+                ClrTypeName = fitted.ClrTypeName,
+                EntityId = fitted.EntityId,
+                EntityKeyJson = fitted.EntityKeyJson,
                 Action = pending.Action,
                 OldValues = pending.OldValues is null
                     ? null
@@ -852,12 +918,12 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 ChangedColumns = pending.ChangedProperties.Count == 0
                     ? null
                     : _json.WriteNames(pending.ChangedProperties),
-                CorrelationId = buffer.CorrelationId,
-                TraceId = buffer.TraceId,
-                Source = _options.SourceName,
-                MetadataJson = pending.Metadata is null or { Count: 0 }
+                CorrelationId = batch.CorrelationId,
+                TraceId = batch.TraceId,
+                Source = batch.Source,
+                MetadataJson = fitted.Metadata is null or { Count: 0 }
                     ? null
-                    : _json.WriteMetadata(pending.Metadata, _options.MaxValueLength),
+                    : _json.WriteMetadata(fitted.Metadata, _options.MaxValueLength),
                 SchemaVersion = AuditEntry.CurrentSchemaVersion,
             });
         }

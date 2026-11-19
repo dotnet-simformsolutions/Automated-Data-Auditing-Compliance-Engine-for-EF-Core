@@ -23,7 +23,7 @@
   <ItemGroup Label="Simform.Data.Auditing — consumed as an ordinary external NuGet package, not a project reference">
     <!-- ASP.NET Core integration (Simform.Data.Auditing.AspNetCore, used by Program.cs below via
          the Simform.Data.Auditing.AspNetCore namespace) is included in this one package as of 2.0.0. -->
-    <PackageReference Include="Simform.Data.Auditing" Version="3.0.0" />
+    <PackageReference Include="Simform.Data.Auditing" Version="3.1.0" />
   </ItemGroup>
 
 </Project>

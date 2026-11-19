@@ -68,8 +68,9 @@ public sealed class AuditsController(HrDbContext db, IWebHostEnvironment environ
     /// The full audit history of one entity, most recent first.
     /// </summary>
     /// <param name="entityType">
-    /// The entity type name — e.g. <c>Employee</c> or <c>Department</c>. Matched against the end of
-    /// the stored (fully-qualified) entity type name, so the short name is enough.
+    /// The entity type's short name — e.g. <c>Employee</c> or <c>Department</c> — resolved to the
+    /// model's entity type, whose full name is then matched exactly (an index seek, and never another
+    /// type whose name merely ends the same way).
     /// </param>
     /// <param name="entityId">The entity's primary key, rendered as <see cref="AuditEntry.EntityId"/> stores it.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -85,9 +86,19 @@ public sealed class AuditsController(HrDbContext db, IWebHostEnvironment environ
             return NotFound();
         }
 
+        var type = db.Model.GetEntityTypes()
+            .FirstOrDefault(t => string.Equals(t.ClrType.Name, entityType, StringComparison.OrdinalIgnoreCase));
+        if (type is null)
+        {
+            return NotFound();
+        }
+
+        // In typed code, prefer db.AuditEntries.ForEntity<Employee>(db, id): it also applies the
+        // stored form of keys too long for the EntityId column.
+        var typeName = type.Name;
         var entries = await db.AuditEntries
             .AsNoTracking()
-            .Where(a => a.EntityType.EndsWith(entityType) && a.EntityId == entityId)
+            .Where(a => a.EntityType == typeName && a.EntityId == entityId)
             .OrderByDescending(a => a.TimestampUtc)
             .Take(MaxRows)
             .ToListAsync(cancellationToken);

@@ -95,6 +95,7 @@ public static class AuditingServiceCollectionExtensions
         services.TryAddSingleton<AuditJsonSerializer>();
         services.TryAddSingleton<IAuditTransactionStrategy, DefaultAuditTransactionStrategy>();
         services.TryAddSingleton<AuditImmutabilityInterceptor>();
+        services.TryAddSingleton(static sp => new AuditRootScope(sp));
 
         services.TryAddScoped<ICurrentUserProvider, NullCurrentUserProvider>();
         services.TryAddScoped<ICorrelationIdProvider, ActivityCorrelationIdProvider>();

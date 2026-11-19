@@ -179,7 +179,8 @@ public sealed class BulkOperationTests
     [Fact]
     public async Task Bulk_update_reads_new_values_in_chunks_not_row_by_row()
     {
-        // 600 rows: one SELECT for the old values, then one UPDATE and one SELECT per 500 keys.
+        // 600 rows: one SELECT for the keys, then per chunk of up to 500 rows one SELECT (old values),
+        // one UPDATE and one SELECT (new values) — a handful of statements, not one per row.
         var counter = new SelectCounter();
         await using var host = await AuditingTestHost.CreateAsync(configureDbContext: o => o.AddInterceptors(counter));
         await SeedAsync(host, [.. Enumerable.Range(0, 600).Select(i => $"bulk-{i}")]);
@@ -195,7 +196,7 @@ public sealed class BulkOperationTests
             updated.ShouldBe(600);
         });
 
-        counter.Selects.ShouldBeLessThanOrEqualTo(2 + (int)Math.Ceiling(600 / 500.0));
+        counter.Selects.ShouldBeLessThanOrEqualTo(1 + (2 * (int)Math.Ceiling(600 / 500.0)));
 
         var updates = (await host.GetAuditEntriesAsync()).Where(r => r.Action == AuditAction.Modified).ToList();
         updates.Count.ShouldBe(600);

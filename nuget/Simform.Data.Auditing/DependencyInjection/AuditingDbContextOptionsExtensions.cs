@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using Simform.Data.Auditing;
 using Simform.Data.Auditing.Interception;
+using Simform.Data.Auditing.Internal;
 
 namespace Microsoft.EntityFrameworkCore;
 
@@ -27,9 +28,16 @@ public static class AuditingDbContextOptionsExtensions
     /// </code>
     /// </example>
     /// <remarks>
-    /// Always use this overload rather than constructing the interceptor yourself. A directly
+    /// <para>Always use this overload rather than constructing the interceptor yourself. A directly
     /// constructed interceptor is a singleton that captures the scoped services it was built with,
-    /// so every audit row is attributed to whichever user happened to be first.
+    /// so every audit row is attributed to whichever user happened to be first.</para>
+    /// <para>When <paramref name="serviceProvider"/> is the root provider — <c>AddDbContextPool</c>,
+    /// <c>AddPooledDbContextFactory</c>, a singleton <c>AddDbContextFactory</c>, or a context resolved
+    /// outside any scope — the options are built once and shared, so one interceptor serves every
+    /// scope. It is then resolved from a dedicated long-lived scope (so scope validation does not
+    /// fail) and every provider it holds must be marked <see cref="AuditScopeIndependentAttribute"/>,
+    /// as all of the package's own providers are; otherwise an
+    /// <see cref="AuditingConfigurationException"/> is thrown here, before any save.</para>
     /// </remarks>
     public static DbContextOptionsBuilder AddDataAuditing(
         this DbContextOptionsBuilder builder,
@@ -38,10 +46,21 @@ public static class AuditingDbContextOptionsExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(serviceProvider);
 
-        var interceptor = serviceProvider.GetService<AuditSaveChangesInterceptor>()
+        var root = serviceProvider.GetService<AuditRootScope>()
             ?? throw new AuditingConfigurationException(
                 "The auditing services are not registered. Call services.AddDataAuditing(...) "
                 + "before AddDbContext.");
+
+        AuditSaveChangesInterceptor interceptor;
+        if (root.IsRoot(serviceProvider))
+        {
+            interceptor = root.Shared.GetRequiredService<AuditSaveChangesInterceptor>();
+            interceptor.EnsureSafeToShare(builder.Options.ContextType);
+        }
+        else
+        {
+            interceptor = serviceProvider.GetRequiredService<AuditSaveChangesInterceptor>();
+        }
 
         return builder.AddInterceptors(
             interceptor,

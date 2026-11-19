@@ -37,11 +37,16 @@ jobs:
       # A throwaway SQL Server for this run only. The sa password is generated here, masked in the
       # log, and never stored: there is no secret to configure or leak.
       - name: Start SQL Server
+        env:
+          # Pinned by digest, like the actions above, so a changed upstream image cannot silently
+          # change what the SQL Server tier runs against. Refresh deliberately: pull the tag, read
+          # `docker images --digests`, update here.
+          MSSQL_IMAGE: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
         run: |
           password="Aa1!$(openssl rand -hex 24)"
           echo "::add-mask::$password"
           docker run -d --name mssql -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$password" \
-            -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+            -p 1433:1433 "$MSSQL_IMAGE"
           for attempt in $(seq 1 60); do
             if docker exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$password" -Q "SELECT 1" > /dev/null 2>&1; then
               echo "SQL Server is ready."

@@ -202,7 +202,10 @@ something (an internal feature-flag override on a specific account, say).
 redaction pipeline, because an audit record whose key is `"***"` cannot say which row it describes —
 the entire point of the record is defeated. If a key property is also configured as sensitive, its
 snapshot value is masked (consistent with everything else) but the real value still appears, in
-clear text, in `EntityId`. **Do not use a genuine secret as a primary key** if that value must never
+clear text, in `EntityId` — and, when the key is too long for that column, in full in
+`MetadataJson` as `fullEntityId` (see [PERSISTENCE.md §3](PERSISTENCE.md#values-longer-than-their-column)).
+The same applies to identity values: an over-long `UserName` claim is kept in full as
+`fullUserName`. **Do not use a genuine secret as a primary key** if that value must never
 appear anywhere in the audit trail; use a separate surrogate key instead.
 (`SensitivePropertyTests.A_primary_key_configured_as_sensitive_is_masked_in_the_snapshot_but_not_in_EntityId`
 pins this down.)

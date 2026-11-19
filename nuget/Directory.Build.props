@@ -21,11 +21,16 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>efcore;entity-framework;audit;auditing;audit-trail;interceptor</PackageTags>
 
-    <!-- 3.0.0: sensitive-name masking is on by default, which changes what existing consumers'
+    <!-- 3.1.0: review fixes (IMPLEMENTATION-NOTES.md §18). Over-long keys, names and correlation ids
+         are fitted to their columns instead of failing the write; audited bulk operations match on
+         the values they read and run in bounded chunks; shared-options contexts (pooling, singleton
+         factories) are verified at configuration time; hand-made AuditEntry rows are refused; new
+         ForEntity/ForEntityType lookups and AuditOptions.BulkOperationMaxRows. No schema change.
+         3.0.0: sensitive-name masking is on by default, which changes what existing consumers'
          audit rows contain, so this is a major bump. Also: transaction-lifecycle, fail-open/closed,
          complex-type and bulk-operation fixes (see IMPLEMENTATION-NOTES.md).
          2.0.0: Simform.Data.Auditing.AspNetCore merged into this package. -->
-    <VersionPrefix>3.0.0</VersionPrefix>
+    <VersionPrefix>3.1.0</VersionPrefix>
 
     <!-- The Simform-owned repository. Keep in sync with the absolute links in README.md, which is
          also the nuget.org package page, and with the trusted-publishing policy on nuget.org. -->

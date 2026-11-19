@@ -365,3 +365,53 @@ pass:
 | `HttpContextCorrelationIdProvider` — header validation, fallback chain, middleware stash | [`HttpContextCorrelationIdProviderTests.cs`](../tests/Simform.Data.Auditing.Tests/Identity/HttpContextCorrelationIdProviderTests.cs) |
 | `CorrelationIdMiddleware` — stashing, echoing, surviving a downstream throw | [`CorrelationIdMiddlewareTests.cs`](../tests/Simform.Data.Auditing.Tests/Identity/CorrelationIdMiddlewareTests.cs) |
 | DI registration — defaults, `WithCurrentUser<T>`/`WithCorrelationId<T>` overrides, configuration binding | [`RegistrationTests.cs`](../tests/Simform.Data.Auditing.Tests/Identity/RegistrationTests.cs) |
+| Pooling and context factories — shared interceptor verified, ambient providers attribute every scope, scope-bound providers refused | [`SharedOptionsTests.cs`](../tests/Simform.Data.Auditing.Tests/Identity/SharedOptionsTests.cs) |
+
+## 8. DbContext pooling and factories
+
+`AddDbContext` builds a context's options per scope, so `AddDataAuditing(sp)` receives the request
+scope and the interceptor — with the user provider it holds — is per request. That is the
+recommended registration.
+
+Four registrations build the options **once** and reuse them for every context instead:
+
+- `AddDbContextPool`
+- `AddPooledDbContextFactory`
+- `AddDbContextFactory` with its default singleton lifetime (common in Blazor Server)
+- any context resolved from the root provider, outside a scope
+
+There, `AddDataAuditing(sp)` receives the root provider, and one interceptor serves every request.
+That is only correct when every provider it holds reads its answer **at call time** from ambient
+state — `IHttpContextAccessor`, `AuditContext`/`AsyncLocal`, `Activity.Current` — rather than
+remembering something from the scope that created it. A provider that injects a scoped "current
+request" service would attribute every change, from every request, to that one scope's user.
+
+So `AddDataAuditing(sp)` checks, when the options are built and before any save:
+
+- It recognises the root provider and resolves the shared interceptor from one dedicated,
+  long-lived scope, so ASP.NET Core's scope validation (on in Development) does not fail.
+- It requires every `ICurrentUserProvider`, `ICorrelationIdProvider`, `IAuditMetadataEnricher`,
+  `IAuditSink` and `IAuditFailureHandler` the interceptor holds to be marked
+  `[AuditScopeIndependent]`. All of the package's own are. Anything else throws
+  `AuditingConfigurationException`, naming the offending types, in every environment.
+
+A pooled context's save also re-checks this (cheaply, once), as a backstop for DI containers where
+the root provider cannot be recognised.
+
+Your options when the check fails:
+
+1. Register the context with `AddDbContext`, or the factory with
+   `AddDbContextFactory<T>(..., ServiceLifetime.Scoped)`, so the options — and the interceptor — are
+   per scope again. Nothing else changes.
+2. Make the provider read ambient state at call time, then mark it:
+
+   ```csharp
+   [AuditScopeIndependent]
+   public sealed class TenantUserProvider(IHttpContextAccessor http) : ICurrentUserProvider
+   {
+       public AuditUser? GetCurrentUser() => /* read http.HttpContext now, never cache it */;
+   }
+   ```
+
+   The attribute disables the safety check for that type, so apply it only when it is true.
+

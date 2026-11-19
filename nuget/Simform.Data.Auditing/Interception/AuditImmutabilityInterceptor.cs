@@ -58,6 +58,44 @@ public sealed class AuditImmutabilityInterceptor : SaveChangesInterceptor
                     + "append-only: correcting one means writing a new record, never changing or "
                     + "removing an existing one.");
             }
+
+            // Audit records are produced by the pipeline, never by application code: a row added
+            // here outside a sink write would be indistinguishable from a genuine record. Import
+            // and migration tooling opts in explicitly with AuditSuppressionScope.
+            if (entry.State == EntityState.Added
+                && !AuditSinkWriteScope.IsActive
+                && !AuditSuppressionScope.IsSuppressed)
+            {
+                throw new AuditEntryImmutableException(
+                    $"Audit record {entry.Entity.Id} was added by application code. Audit records are "
+                    + "written only by the auditing pipeline, so a hand-made one cannot be told apart from "
+                    + "a genuine record. Import or migration tooling that must write audit rows directly "
+                    + "can do so inside AuditSuppressionScope.Enter().");
+            }
         }
+    }
+}
+
+/// <summary>
+/// Marks the span in which the auditing pipeline hands records to an <see cref="IAuditSink"/>, so a
+/// sink that saves them through a context is not mistaken for application code adding audit rows.
+/// </summary>
+internal static class AuditSinkWriteScope
+{
+    private static readonly AsyncLocal<bool> Active = new();
+
+    public static bool IsActive => Active.Value;
+
+    /// <summary>Enters the scope; dispose the result to leave it.</summary>
+    public static Exit Enter()
+    {
+        var previous = Active.Value;
+        Active.Value = true;
+        return new Exit(previous);
+    }
+
+    internal readonly struct Exit(bool previous) : IDisposable
+    {
+        public void Dispose() => Active.Value = previous;
     }
 }

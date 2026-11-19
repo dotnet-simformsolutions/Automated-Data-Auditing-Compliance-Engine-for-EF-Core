@@ -10,6 +10,7 @@ namespace Simform.Data.Auditing.AspNetCore;
 /// </summary>
 /// <param name="httpContextAccessor">Provides access to the current request.</param>
 /// <param name="options">The claim types to consult.</param>
+[AuditScopeIndependent]
 public sealed class HttpContextCurrentUserProvider(
     IHttpContextAccessor httpContextAccessor,
     IOptions<AspNetCoreAuditOptions> options) : ICurrentUserProvider
@@ -67,6 +68,7 @@ public sealed class HttpContextCurrentUserProvider(
 /// inbound header, the current activity's W3C trace identifier, the request trace identifier, then a
 /// freshly generated value.
 /// </remarks>
+[AuditScopeIndependent]
 public sealed class HttpContextCorrelationIdProvider(
     IHttpContextAccessor httpContextAccessor,
     IOptions<AspNetCoreAuditOptions> options) : ICorrelationIdProvider
