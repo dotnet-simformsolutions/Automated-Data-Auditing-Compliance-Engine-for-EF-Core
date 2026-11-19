@@ -67,6 +67,11 @@ public sealed class DefaultSensitivePropertyPolicy(IOptions<AuditOptions> option
             }
         }
 
+        if (SensitiveTypeRules.Matches(property.DeclaringType.ClrType, property.Name, _options.SensitiveEntityProperties))
+        {
+            return SensitiveBehavior;
+        }
+
         if (IsSensitiveByName(property.Name))
         {
             return SensitiveBehavior;
@@ -93,6 +98,51 @@ public sealed class DefaultSensitivePropertyPolicy(IOptions<AuditOptions> option
             : AuditPropertyBehavior.Mask;
 
     private bool IsSensitiveByName(string name) => SensitiveNameMatcher.IsSensitive(name, _options);
+}
+
+/// <summary>Matches <see cref="AuditOptions.SensitiveEntityProperties"/> rules against a declaring type.</summary>
+internal static class SensitiveTypeRules
+{
+    public static bool Matches(Type declaringType, string propertyName, IList<string> rules)
+    {
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            var separator = rule.LastIndexOf('.');
+            if (separator <= 0
+                || !string.Equals(rule[(separator + 1)..], propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var typeName = rule.AsSpan(0, separator);
+            for (var type = declaringType; type is not null && type != typeof(object); type = type.BaseType)
+            {
+                if (NameMatches(type, typeName))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool NameMatches(Type type, ReadOnlySpan<char> candidate)
+    {
+        var definition = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+        var shortName = StripArity(definition.Name);
+        var fullName = definition.Namespace is { Length: > 0 } ns ? $"{ns}.{shortName}" : shortName;
+
+        return candidate.Equals(fullName, StringComparison.OrdinalIgnoreCase)
+            || candidate.Equals(shortName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string StripArity(string name)
+    {
+        var tick = name.IndexOf('`', StringComparison.Ordinal);
+        return tick < 0 ? name : name[..tick];
+    }
 }
 
 /// <summary>

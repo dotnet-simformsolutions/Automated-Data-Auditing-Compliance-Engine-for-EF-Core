@@ -11,8 +11,9 @@ what an audit snapshot should be allowed to contain in the first place.
 `AuditOptions.SensitivePropertyNames` — the list of property names treated as sensitive — **starts
 pre-populated** with `AuditingDefaults.CommonSensitivePropertyNames`: `Password`, `PasswordHash`,
 `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ClientSecret`, `ApiKey`,
-`PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`, `Passphrase`,
-`ConnectionString`. With zero configuration, a property whose name contains one of those as a whole
+`PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`, `Cvc`, `Passphrase`,
+`Passcode`, `Pin`, `Otp`, `SecurityStamp`, `AuthenticatorKey`, `RecoveryCode`, `RecoveryCodes`,
+`Credential`, `Credentials`, `ConnectionString`. With zero configuration, a property whose name contains one of those as a whole
 word or run of words is masked wherever it appears — `UserPassword`, `ResetToken` and
 `client_secret` included (matching rules in §2).
 
@@ -151,14 +152,41 @@ configuration when you do not, or when the list needs to change per deployment w
 1. Model configuration (`IsAuditIgnored()` / `IsAuditMasked()`) — the most specific, and the only
    route that reaches shadow properties.
 2. Attributes (`[AuditIgnore]` / `[AuditMasked]`).
-3. `SensitivePropertyNames`, matched by word — the defaults plus whatever you added, minus whatever
+3. `SensitiveEntityProperties`, matched by declaring type (and its base types) — see
+   "Framework secret columns" below. Not overridden by `NonSensitivePropertyNames`.
+4. `SensitivePropertyNames`, matched by word — the defaults plus whatever you added, minus whatever
    you removed, except names listed in `NonSensitivePropertyNames`.
-4. In `AuditCaptureMode.OptIn`, anything not explicitly marked `[Audited]` is omitted regardless of
+5. In `AuditCaptureMode.OptIn`, anything not explicitly marked `[Audited]` is omitted regardless of
    the above.
 
 The same rules apply inside EF Core complex types (since 3.0.0): `[AuditMasked]`/`[AuditIgnore]` on
 a complex type's members and the name lists are honoured there, and a whole complex property can be
 masked or ignored by attribute or by name.
+
+### Framework secret columns (masked by type, not by name)
+
+Some frameworks keep secrets in columns whose names no convention can catch, and an application
+using `IdentityDbContext` or `PersistKeysToDbContext` audits those tables by default in opt-out mode:
+
+| Table | Column | Holds |
+|---|---|---|
+| `AspNetUserTokens` (`IdentityUserToken<TKey>`) | `Value` | Authenticator (TOTP) keys, recovery codes, stored external tokens |
+| `DataProtectionKeys` (`DataProtectionKey`) | `Xml` | The Data Protection key ring that protects auth cookies and antiforgery tokens — unencrypted at rest unless a key encryptor is configured |
+
+Anyone able to read an audit row holding these could bypass MFA or forge cookies, and an append-only
+table cannot have the value removed afterwards. So `AuditOptions.SensitiveEntityProperties` is
+pre-populated with `AuditingDefaults.FrameworkSensitiveProperties`, which masks both columns. The
+rules are `"TypeName.PropertyName"` strings matched by name against the declaring type **and its
+base types**, ignoring generic arity, so `ApplicationUserToken : IdentityUserToken<Guid>` is covered
+too, and the package takes no dependency on Identity or Data Protection. The rows themselves are
+still audited: who created a key or token, and when, stays visible.
+
+```csharp
+options.SensitiveEntityProperties.Add("MyApp.Data.ApiClient.SigningKeyPem");  // your own generic-named secrets
+options.SensitiveEntityProperties.Clear();   // capture them after all (not recommended)
+```
+
+`SecurityStamp`, from the same Identity tables, is caught by the name list.
 
 A property's primary key status overrides an *omit* outcome specifically — see §5. Full detail on
 every mechanism, including shadow-property and owned-type handling, is in

@@ -14,10 +14,10 @@ builder.Services.AddSwaggerGen(options =>
         Title = "Simform.Data.Auditing — external demo",
         Version = "v1",
         Description =
-            "A standalone Department/Employee HR API. Simform.Data.Auditing and "
-            + "Simform.Data.Auditing.AspNetCore are consumed here as ordinary NuGet packages "
+            "A standalone Department/Employee HR API. Simform.Data.Auditing (including its "
+            + "built-in ASP.NET Core integration) is consumed here as an ordinary NuGet package "
             + "(PackageReference, not ProjectReference) — see this project's own "
-            + "Simform.Data.Auditing.ExternalDemo.sln, which is entirely separate from the "
+            + "Simform.Data.Auditing.ExternalDemo.slnx, which is entirely separate from the "
             + "package's own solution. No controller in this project contains any audit code; "
             + "every write produces AuditEntry rows automatically. GET /api/audits and "
             + "GET /api/audits/{entityType}/{entityId} read the trail back.",

@@ -215,8 +215,17 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
             case decimal d:
                 writer.WriteNumberValue(d);
                 break;
+            // JSON has no NaN or Infinity, and Utf8JsonWriter throws on them. They are legal values
+            // on SQLite, PostgreSQL and others, so they are recorded as strings ("NaN", "Infinity",
+            // "-Infinity") rather than allowed to fail the save.
+            case double db when !double.IsFinite(db):
+                writer.WriteStringValue(db.ToString(CultureInfo.InvariantCulture));
+                break;
             case double db:
                 writer.WriteNumberValue(db);
+                break;
+            case float f when !float.IsFinite(f):
+                writer.WriteStringValue(f.ToString(CultureInfo.InvariantCulture));
                 break;
             case float f:
                 writer.WriteNumberValue(f);
@@ -233,9 +242,18 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
             case DateOnly or TimeOnly or TimeSpan:
                 writer.WriteStringValue(AuditKeyFormatter.FormatValue(value));
                 break;
+            case byte[] bytes when bytes.Length > maxValueLength:
+                // Same marker as a truncated string, plus the original length, so a cut blob can
+                // never be mistaken for a genuinely shorter one.
+                writer.WriteStringValue(string.Concat(
+                    Convert.ToBase64String(bytes.AsSpan(0, Math.Max(0, maxValueLength))),
+                    TruncationMarker,
+                    "(",
+                    bytes.Length.ToString(CultureInfo.InvariantCulture),
+                    " bytes)"));
+                break;
             case byte[] bytes:
-                writer.WriteStringValue(Convert.ToBase64String(
-                    bytes.Length > maxValueLength ? bytes.AsSpan(0, maxValueLength) : bytes));
+                writer.WriteStringValue(Convert.ToBase64String(bytes));
                 break;
             case Enum e:
                 writer.WriteStringValue(e.ToString());
@@ -303,6 +321,8 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
             cut--;
         }
 
-        return string.Concat(value.AsSpan(0, cut), "…[truncated]");
+        return string.Concat(value.AsSpan(0, cut), TruncationMarker);
     }
+
+    private const string TruncationMarker = "…[truncated]";
 }

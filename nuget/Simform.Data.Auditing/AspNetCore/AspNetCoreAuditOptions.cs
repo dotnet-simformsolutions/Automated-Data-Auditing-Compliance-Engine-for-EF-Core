@@ -17,6 +17,20 @@ public sealed class AspNetCoreAuditOptions
     public bool EchoCorrelationHeader { get; set; } = true;
 
     /// <summary>
+    /// Whether an inbound <see cref="CorrelationHeader"/> is adopted as the correlation identifier.
+    /// Default <see langword="true"/>.
+    /// </summary>
+    /// <remarks>
+    /// The header is caller-controlled. It is length- and character-checked, so it cannot inject
+    /// anything, but a caller can still pick a value another request used and make its own changes
+    /// appear in that request's <c>WHERE CorrelationId = @id</c> results. Correlation is a
+    /// convenience key, not an integrity control; set this to <see langword="false"/> on an
+    /// internet-facing edge, where the identifier then comes from the current trace or a generated
+    /// value. Keep it <see langword="true"/> behind a gateway you trust to set the header.
+    /// </remarks>
+    public bool TrustInboundCorrelationHeader { get; set; } = true;
+
+    /// <summary>
     /// The maximum accepted length of an inbound correlation identifier.
     /// </summary>
     /// <remarks>

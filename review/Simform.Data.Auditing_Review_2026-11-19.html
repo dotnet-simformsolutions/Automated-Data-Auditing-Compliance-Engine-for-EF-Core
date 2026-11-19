@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simform.Data.Auditing Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: single reading column (~72ch) with a sticky contents rail on wide screens; ledger-like tables. */
+:root {
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --fg: #1b2228;
+  --muted: #5a6670;
+  --line: #d9dee3;
+  --accent: #0e6b66;
+  --accent-soft: #e2f1ef;
+  --code-bg: #eef1f3;
+  --crit: #a3191b; --crit-bg: #fde8e8;
+  --high: #b2410b; --high-bg: #fdeedd;
+  --med: #8a5a00;  --med-bg: #fbf1d6;
+  --low: #2f4f9a;  --low-bg: #e6ecfa;
+  --ok: #1d6b3a;   --ok-bg: #e1f3e7;
+  --na: #55606a;   --na-bg: #eceff2;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171b; --surface: #1a2126; --fg: #e4e9ed; --muted: #9aa7b1; --line: #2c363d;
+    --accent: #5cc4ba; --accent-soft: #173431; --code-bg: #20292f;
+    --crit: #ff8a85; --crit-bg: #3a1717; --high: #ffab73; --high-bg: #3a2414;
+    --med: #f0c868; --med-bg: #352b10; --low: #9db6ff; --low-bg: #1c2541;
+    --ok: #7fd69c; --ok-bg: #16301f; --na: #b3bec7; --na-bg: #262f35;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171b; --surface: #1a2126; --fg: #e4e9ed; --muted: #9aa7b1; --line: #2c363d;
+  --accent: #5cc4ba; --accent-soft: #173431; --code-bg: #20292f;
+  --crit: #ff8a85; --crit-bg: #3a1717; --high: #ffab73; --high-bg: #3a2414;
+  --med: #f0c868; --med-bg: #352b10; --low: #9db6ff; --low-bg: #1c2541;
+  --ok: #7fd69c; --ok-bg: #16301f; --na: #b3bec7; --na-bg: #262f35;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 64px;
+}
+.page { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 40px; }
+@media (max-width: 900px) { .page { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+nav.toc { position: sticky; top: calc(16px + env(safe-area-inset-top, 0px)); align-self: start; font-size: 13px; }
+@media (max-width: 900px) { nav.toc { position: static; } }
+nav.toc ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+nav.toc a { color: var(--muted); text-decoration: none; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); text-decoration: underline; }
+main { min-width: 0; }
+header.report { border-bottom: 2px solid var(--fg); padding-bottom: 16px; margin-bottom: 24px; }
+.eyebrow { font: 500 12px/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: 30px; line-height: 1.2; margin: 6px 0 4px; text-wrap: balance; }
+h2 { font-size: 21px; margin: 44px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); text-wrap: balance; }
+h3 { font-size: 16.5px; margin: 24px 0 8px; text-wrap: balance; }
+p, li { max-width: 75ch; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; font-size: 13.5px; color: var(--muted); margin-top: 10px; }
+.meta b { color: var(--fg); font-weight: 500; }
+code, pre, .mono { font-family: var(--font-mono); font-size: 12.8px; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); padding: 12px 14px; border-radius: 6px; overflow-x: auto; line-height: 1.5; margin: 8px 0; }
+pre code { background: none; padding: 0; }
+.tbl { overflow-x: auto; margin: 10px 0 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 1.5px solid var(--fg); }
+.badge { display: inline-block; font: 600 11.5px/1.2 var(--font-mono); letter-spacing: .03em; padding: 3px 7px; border-radius: 3px; white-space: nowrap; border: 1px solid currentColor; }
+.b-crit { color: var(--crit); background: var(--crit-bg); }
+.b-high { color: var(--high); background: var(--high-bg); }
+.b-med  { color: var(--med);  background: var(--med-bg); }
+.b-low  { color: var(--low);  background: var(--low-bg); }
+.b-ok   { color: var(--ok);   background: var(--ok-bg); }
+.b-na   { color: var(--na);   background: var(--na-bg); }
+.verdict { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--med); border-radius: 6px; padding: 16px 18px; display: grid; gap: 8px; }
+.verdict .rating { font-size: 19px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 700px) { .two { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; min-width: 0; }
+.panel h3 { margin-top: 4px; }
+.panel ul { padding-left: 18px; margin: 6px 0; }
+.green h3 { color: var(--ok); }
+.gap h3 { color: var(--high); }
+.finding { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 18px; margin: 16px 0; min-width: 0; }
+.finding.sev-high { border-top: 4px solid var(--high); }
+.finding.sev-med { border-top: 4px solid var(--med); }
+.finding.sev-low { border-top: 4px solid var(--low); }
+.finding h3 { margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.finding h3 .id { font-family: var(--font-mono); color: var(--muted); font-weight: 500; }
+.finding dl { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 0; }
+@media (max-width: 640px) { .finding dl { grid-template-columns: minmax(0, 1fr); } .finding dt { margin-top: 6px; } }
+.finding dt { font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.finding dd { margin: 0; min-width: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13.5px; }
+.small { font-size: 13px; color: var(--muted); }
+pre.mermaid { background: var(--surface); border: 1px solid var(--line); }
+footer { margin-top: 48px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+<nav class="toc" aria-label="Contents">
+  <div class="eyebrow">Contents</div>
+  <ol>
+    <li><a href="#summary">Executive summary</a></li>
+    <li><a href="#remediation">Remediation update</a></li>
+    <li><a href="#architecture">Architecture overview</a></li>
+    <li><a href="#components">Component assessment</a></li>
+    <li><a href="#findings">Detailed findings</a></li>
+    <li><a href="#security">Security review</a></li>
+    <li><a href="#positives">Green flags</a></li>
+    <li><a href="#testing">Testing and gaps</a></li>
+    <li><a href="#quality">Quality evaluation</a></li>
+    <li><a href="#plan">Remediation plan</a></li>
+    <li><a href="#feedback">Developer feedback</a></li>
+    <li><a href="#checklist">Acceptance checklist</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="report">
+  <div class="eyebrow">PoC code review &amp; security review</div>
+  <h1>Simform.Data.Auditing: Automated Data Auditing &amp; Compliance Engine for EF Core</h1>
+  <div>A full review of the NuGet package, its tests, the external demo and the CI/publish pipeline, with every finding reproduced.</div>
+  <div class="meta">
+    <span>Submission</span><b>Automated-Data-Auditing-Compliance-Engine-for-EF-Core, package version 3.1.0, branch <code>public-main</code>, HEAD <code>0501f2c</code></b>
+    <span>Review date</span><b>2026-11-19</b>
+    <span>Reviewer</span><b>Claude Code (automated reviewer, evidence-based)</b>
+    <span>Build / test</span><b>As submitted: 0 warnings, 227 / 227 tests passed (17 on SQL Server 2022). After remediation: 0 warnings, 262 / 262 on SQL Server 2022 and on both CI legs (see <a href="#remediation">Remediation update</a>).</b>
+  </div>
+</header>
+
+<!-- ============================================================ 1 -->
+<section id="summary">
+<h2>1. Executive summary</h2>
+<div class="verdict">
+  <div class="rating"><span class="badge b-med">ACCEPTABLE WITH IMPROVEMENTS</span></div>
+  <div><b>Core workflow correct?</b> <b>Yes.</b> Added, Modified and Deleted entities produce one audit row each, written in the same transaction as the business change. This was verified on SQLite and on real SQL Server 2022. One edge case fails: a non-finite <code>double</code>/<code>float</code> value aborts the save (<a href="#AUD-003">AUD-003</a>).</div>
+  <div><b>Security posture:</b> No secrets in the tree or git history, no vulnerable packages, and the CI actions are pinned. The library-level controls are strong. There are two High gaps: the database-level immutability guidance can be bypassed by a <code>db_owner</code> application login (<a href="#AUD-001">AUD-001</a>), and the default masking list misses secrets stored in generically named columns such as ASP.NET Identity's <code>UserToken.Value</code> and the Data Protection key <code>Xml</code> (<a href="#AUD-002">AUD-002</a>). Both are <span class="badge b-ok">CONFIRMED</span> by execution.</div>
+</div>
+
+<div class="two" style="margin-top:16px">
+  <div class="panel green">
+    <h3>Green flags (verified)</h3>
+    <ul>
+      <li>Two-phase capture plus a transaction the interceptor owns, so audit rows are truly atomic with the change. The transaction is released on every exit path.</li>
+      <li>Fail-closed by default. Fail-open cannot be configured without a failure handler (<code>AuditSaveChangesInterceptor.cs:86-93</code>).</li>
+      <li>The interceptor is scoped and refuses to be shared with scope-capturing providers, which guards against the "everything attributed to the first user" bug.</li>
+      <li>Three in-process immutability guards, all present and tested: edits, hand-made inserts, and <code>ExecuteUpdate</code>/<code>ExecuteDelete</code> on audit rows.</li>
+      <li>Over-long values are fitted to their columns with a SHA-256 suffix, so long values never fail the write. Proven on SQL Server.</li>
+      <li>227/227 tests, zero warnings with analyzers on, no vulnerable packages, SHA-pinned actions, NuGet Trusted Publishing (no stored API key).</li>
+      <li>Documentation states its limits plainly (set-based operations, raw SQL, ledger tables).</li>
+    </ul>
+  </div>
+  <div class="panel gap">
+    <h3>Gaps (most important first)</h3>
+    <ul>
+      <li><a href="#AUD-001">AUD-001</a> <span class="badge b-high">HIGH</span> Database immutability script: <code>TRUNCATE</code> and impersonation wipe the audit table for a <code>db_owner</code> login, contrary to the script's own claim.</li>
+      <li><a href="#AUD-002">AUD-002</a> <span class="badge b-high">HIGH</span> Default masking misses Identity tokens (TOTP seed, recovery codes), Data Protection key XML, <code>SecurityStamp</code>, <code>Pin</code> and <code>Otp</code>. Leaked values are permanent in an append-only table.</li>
+      <li><a href="#AUD-003">AUD-003</a> <span class="badge b-med">MEDIUM</span> A NaN or Infinity <code>double</code> rolls the business write back, even in FailOpen, without calling the failure handler.</li>
+      <li><a href="#AUD-005">AUD-005</a> <span class="badge b-low">LOW</span> The client can choose its correlation ID, so it can be made to collide with another request's.</li>
+      <li><a href="#AUD-004">AUD-004</a>, <a href="#AUD-006">AUD-006</a>, <a href="#AUD-007">AUD-007</a> <span class="badge b-low">LOW</span> Silent <code>byte[]</code> truncation, an unlogged suppression scope, and a stale demo description.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>Suitability</h3>
+<div class="tbl"><table>
+<thead><tr><th>Use</th><th>Verdict</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>Demo</td><td><span class="badge b-ok">SUITABLE</span></td><td>The external demo consumes the packed NuGet. Audit endpoints are Development-only.</td></tr>
+<tr><td>Internal experiment</td><td><span class="badge b-ok">SUITABLE</span></td><td>The core flow is correct and heavily tested on two providers.</td></tr>
+<tr><td>Further development</td><td><span class="badge b-ok">SUITABLE</span></td><td>Clean layering, strict build, and tests that would catch regressions.</td></tr>
+<tr><td>Production</td><td><span class="badge b-med">AFTER PHASE 1</span></td><td>Defects to fix first: AUD-001 and AUD-002. Consumer prerequisites, which are not defects: a least-privilege database login separate from the migration login, an append-only ledger or the corrected grants, a retention and privacy policy for audit data, and a review of the sensitive-property configuration for the consumer's own schema.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ R -->
+<section id="remediation">
+<h2>Remediation update (same day, after review)</h2>
+<div class="verdict" style="border-left-color: var(--ok)">
+  <div class="rating"><span class="badge b-ok">ALL 7 FINDINGS FIXED</span> <span class="badge b-ok">NOT-VERIFIED ITEMS NOW VERIFIED</span></div>
+  <div>Every finding below was fixed in the working tree (uncommitted, version left at 3.1.0) and has a regression test. The suite grew from 227 to <b>262 tests</b>, all passing on SQL Server 2022 and on both CI legs (EF Core 10.0.12 and 10.0.15), with 0 warnings and no vulnerable packages. Sections 1–11 below describe the code <i>as originally submitted</i>.</div>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Finding</th><th>Fix</th><th>Proof</th></tr></thead>
+<tbody>
+<tr><td><a href="#AUD-001">AUD-001</a> <span class="badge b-ok">FIXED</span></td><td><code>docs/sql/audit-immutability.sql</code> is now a parameterised sqlcmd script (<code>AppPrincipal</code>, <code>AuditTable</code>). It refuses a principal in <code>db_owner</code>, <code>db_ddladmin</code>, <code>db_securityadmin</code> or <code>db_accessadmin</code>, or one holding database-wide <code>ALTER ANY USER</code>, <code>CONTROL</code> or similar. It denies <code>UPDATE, DELETE, ALTER, TAKE OWNERSHIP</code> and then verifies the result as the principal. <code>CONTROL</code> is deliberately not denied, because <code>DENY CONTROL</code> also blocks <code>INSERT</code>; the script's own self-check caught this. Docs corrected (README, PERSISTENCE, ARCHITECTURE, RELEASE-CHECKLIST).</td><td><code>SqlServerImmutabilityScriptTests</code> (3 tests) run the shipped file: <code>UPDATE</code>, <code>DELETE</code>, <code>TRUNCATE</code>, <code>DROP</code>, <code>ALTER</code>, <code>CREATE USER</code> and self-<code>GRANT</code> are all refused; <code>db_owner</code> and <code>ALTER ANY USER</code> principals are rejected. The demo ran under such a login and every audit write still worked. Ledger claim checked: even <code>sa</code> gets <code>UPDATE</code>/<code>DELETE</code> 37359 and <code>TRUNCATE</code> 13545.</td></tr>
+<tr><td><a href="#AUD-002">AUD-002</a> <span class="badge b-ok">FIXED</span></td><td>New <code>AuditOptions.SensitiveEntityProperties</code>: type-scoped rules matched against base types and generic definitions, with no package dependency. Defaults: <code>IdentityUserToken.Value</code> and <code>DataProtectionKey.Xml</code>. Name list extended with <code>Cvc</code>, <code>Passcode</code>, <code>Pin</code>, <code>Otp</code>, <code>SecurityStamp</code>, <code>AuthenticatorKey</code>, <code>RecoveryCode(s)</code> and <code>Credential(s)</code>. Malformed rules fail startup validation.</td><td><code>FrameworkSecretTests</code> (12) with the <b>real</b> <code>IdentityDbContext</code> and <code>DataProtectionKey</code> types, a derived <code>IdentityUserToken&lt;Guid&gt;</code>, and canary scans of every audit column.</td></tr>
+<tr><td><a href="#AUD-003">AUD-003</a> <span class="badge b-ok">FIXED</span></td><td>NaN and ±Infinity are written as strings. Any exception while building records now follows the failure mode: fail-closed raises <code>AuditWriteException</code> and rolls back; fail-open calls the handler and keeps the business write.</td><td><code>ValueEdgeCaseTests</code> (sync and async paths, both modes). On PostgreSQL, which stores NaN, the save commits and records <code>"NaN"</code>/<code>"-Infinity"</code>.</td></tr>
+<tr><td><a href="#AUD-004">AUD-004</a> <span class="badge b-ok">FIXED</span></td><td>Truncated <code>byte[]</code> values end with <code>…[truncated](N bytes)</code>.</td><td><code>ValueEdgeCaseTests</code></td></tr>
+<tr><td><a href="#AUD-005">AUD-005</a> <span class="badge b-ok">FIXED</span></td><td><code>AspNetCoreAuditOptions.TrustInboundCorrelationHeader</code> (default <code>true</code>; documented to set <code>false</code> on internet-facing edges).</td><td><code>SuppressionTraceTests</code></td></tr>
+<tr><td><a href="#AUD-006">AUD-006</a> <span class="badge b-ok">FIXED</span></td><td>A suppressed save that has changes logs Warning 1106. Rows inserted under <code>AuditSuppressionScope</code> are stamped <code>"importedUnderSuppression": true</code>; existing metadata is kept.</td><td><code>SuppressionTraceTests</code></td></tr>
+<tr><td><a href="#AUD-007">AUD-007</a> <span class="badge b-ok">FIXED</span></td><td>The demo's Swagger text names the single package and the <code>.slnx</code> file.</td><td>Read back</td></tr>
+</tbody></table></div>
+
+<h3>Previously not verified, now verified</h3>
+<div class="tbl"><table>
+<thead><tr><th>Item</th><th>Result</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>CI workflow</td><td><span class="badge b-ok">PASS</span> both legs</td><td>Local replay of every <code>ci.yml</code> step, including the vulnerability gate and the zero-skip gate: EF 10.0.12 and 10.0.15 each 262/262, 0 skipped, 0 warnings. The replay also caught a regression the fixes had introduced in the test packages (NU1605 on the latest leg); it was fixed before the final runs.</td></tr>
+<tr><td>Publish workflow</td><td><span class="badge b-ok">PASS</span> (dry run)</td><td>Ran its restore, build and pack steps. The nuspec has one dependency (<code>Microsoft.EntityFrameworkCore [10.0.12, 11.0.0)</code>) plus the ASP.NET Core framework reference; README and MIT licence are included and no test-only packages leak. The OIDC login and push were <b>not</b> executed, by design: they would publish.</td></tr>
+<tr><td>Package installable by an external consumer</td><td><span class="badge b-ok">PASS</span></td><td>The demo was restored from an isolated local feed holding the freshly packed <code>.nupkg</code> (the restored package is byte-identical) and built with 0 warnings.</td></tr>
+<tr><td>Demo end to end</td><td><span class="badge b-ok">18/18 PASS</span></td><td>Migrated once as admin, then ran as a least-privilege login protected by the shipped script. Checked: create, batch, update, delete; correlation echo and grouping; store-generated keys; Salary masked everywhere; old and new values on Modified and Deleted records. Tampering as the runtime login was refused (229, 229, 1088). In Production, <code>/api/audits</code> and Swagger return 404 and the <code>X-Dev-User</code> header is ignored (the user is null).</td></tr>
+<tr><td>Attribution under concurrency</td><td><span class="badge b-ok">PASS</span></td><td>40 simultaneous requests, each from a different user, produced 0 misattributed records and 40 distinct correlation IDs.</td></tr>
+<tr><td>Provider independence</td><td><span class="badge b-ok">PASS</span></td><td>PostgreSQL 17 (Npgsql 10), 10/10: CRUD, generated keys, owned types, composite keys, masking, NaN, fail-closed rollback, audited bulk update of 600 rows and delete of 1,200, and refusal of <code>ExecuteDelete</code> on the audit table. EF InMemory, 9/9: it degrades as documented (one warning per container, no atomicity without transactions).</td></tr>
+<tr><td>Performance claims</td><td><span class="badge b-med">PARTIAL</span></td><td>A 100,000-row audited delete on SQLite took 57–85 s against 0.6–0.75 s plain on this machine. The README's figure (about 15 s against 0.2 s) did not reproduce, so the README now states that results depend on hardware and gives this range. An A/B run against the original commit was identical (20.5–21.2 s for 20,000 rows on both), so the fixes introduce no regression. Median per-save overhead: SQLite about +0.4 to +5.7 ms, SQL Server 2022 about +6 to +12 ms.</td></tr>
+</tbody></table></div>
+<p class="small">Throwaway SQL Server and PostgreSQL containers were used with per-run random credentials, never printed, and were deleted afterwards along with the credential files. Probe and end-to-end scripts are in the session scratchpad.</p>
+</section>
+
+<!-- ============================================================ 2 -->
+<section id="architecture">
+<h2>2. Architecture and implementation overview</h2>
+<h3>Domain profile</h3>
+<ul>
+  <li><b>What it is:</b> a reusable .NET 10 / EF Core 10 NuGet package. It turns every tracked <code>SaveChanges</code> into immutable <code>AuditEntry</code> rows recording user, timestamp, entity type and key, action, old and new JSON, and correlation ID. Application code contains no audit logic.</li>
+  <li><b>For whom:</b> application teams that need a compliance audit trail. Scenarios: (1) HTTP API writes, (2) background jobs and console tools attributing changes to a user, (3) audited bulk <code>ExecuteUpdate</code>/<code>ExecuteDelete</code>.</li>
+  <li><b>Trust boundaries:</b> HTTP request headers (<code>X-Correlation-ID</code>, <code>traceparent</code>); the claims principal from the host's authentication; entity values from application code; the database and its principals; consumer-provided extension points (user provider, sink, enricher, failure handler).</li>
+  <li><b>Assets:</b> the integrity and completeness of the audit trail; the confidentiality of the values it captures (it holds every historical value, forever); the availability of business writes.</li>
+  <li><b>Technology categories:</b> ORM/database (EF Core, SQL Server, SQLite), ASP.NET Core middleware, DI, CI/CD and package publishing.</li>
+  <li><b>Invariants:</b> (I1) every audited change has exactly one record, committed atomically with it; (I2) a record is never altered or removed; (I3) a secret never reaches the audit table; (I4) a record is attributed to the user who actually made the change; (I5) a legal business value never makes the save fail.</li>
+</ul>
+
+<h3>Verified structure</h3>
+<div class="tbl"><table>
+<thead><tr><th>Path</th><th>Role</th><th>Verified by</th></tr></thead>
+<tbody>
+<tr><td><code>nuget/Simform.Data.Auditing/</code></td><td>The package: Interception, Internal (plans, snapshot builder, column fitter, name matcher), Persistence (sink, bulk ops, mapping, query helpers), Serialization, AspNetCore (providers, middleware), DI</td><td>Read and built; <code>dotnet pack</code> produced 3.1.0 <code>.nupkg</code>/<code>.snupkg</code></td></tr>
+<tr><td><code>tests/Simform.Data.Auditing.Tests/</code></td><td>227 xUnit tests: 210 on SQLite in-memory, 17 on SQL Server</td><td>Ran all 227 against a SQL Server 2022 container</td></tr>
+<tr><td><code>Demo/</code></td><td>A separate solution (HR API) consuming the package via <code>PackageReference</code> 3.1.0</td><td>Read; not run (needs a SQL Server instance)</td></tr>
+<tr><td><code>.github/workflows/</code></td><td>CI (build, vulnerability check, tests on two EF versions with a throwaway SQL Server) and publish (OIDC Trusted Publishing)</td><td>Read; not executed</td></tr>
+</tbody></table></div>
+<p>Configured environments: any EF Core provider. Verified on SQLite and SQL Server 2022 only. The demo connection string points to <code>&lt;DB_HOST&gt;</code> (LocalDB, integrated authentication, no password).</p>
+<p>Alternative paths: <code>SaveChangesAuditedAsync</code> for retrying execution strategies, <code>AuditedBulkOperations</code> for set-based writes, <code>AuditContext.BeginScope</code> for non-HTTP hosts, and <code>AuditSuppressionScope</code> for imports.</p>
+
+<h3>Main request flow</h3>
+<pre class="mermaid">
+flowchart TD
+  C[Client or background job] -->|HTTP with X-Correlation-ID| M[CorrelationIdMiddleware: validate header, stash id]
+  M --> E[Controller or service mutates entities]
+  E -->|SaveChangesAsync| S1[SavingChanges: snapshot original values, resolve user and correlation, open transaction]
+  S1 --> B[(Business tables INSERT UPDATE DELETE)]
+  B --> S2[SavedChanges: read generated keys and new values, mask, serialize JSON, fit columns]
+  S2 --> K[DbContextAuditSink: IDatabase.SaveChanges for audit rows only]
+  K --> A[(AuditEntries)]
+  A --> T{Audit write ok?}
+  T -->|yes| CM[Commit]
+  T -->|no and FailClosed| RB[Rollback and AuditWriteException]
+  T -->|no and FailOpen| FH[Commit and IAuditFailureHandler]
+</pre>
+<p class="small">Plain-text fallback: middleware, then entity changes, then SavingChanges (capture and open transaction), then business SQL, then SavedChanges (finalize and serialize), then the audit sink in the same transaction, then commit or rollback according to the failure mode.</p>
+
+<h3>README claims checked against code</h3>
+<ul>
+  <li>"A legal value never makes the audit write fail" (<code>README.md:143</code>): <b>contradicted</b> for non-finite floating-point values (<a href="#AUD-003">AUD-003</a>).</li>
+  <li>"Longer ones are truncated with a marker" (<code>README.md:302</code>): true for strings, <b>not for <code>byte[]</code></b> (<a href="#AUD-004">AUD-004</a>).</li>
+  <li>The database grant step "holds even if the same login is also in … db_owner" (<code>docs/sql/audit-immutability.sql:37-38</code>): <b>contradicted</b> (<a href="#AUD-001">AUD-001</a>).</li>
+  <li>The 227-test count, the zero-warning build, the single NuGet dependency and the immutability layers in EF: <b>confirmed</b>.</li>
+</ul>
+<p><b>Not reached:</b> the demo API was not run end to end, the CI and publish workflows were not executed, and providers other than SQLite and SQL Server were not exercised.</p>
+</section>
+
+<!-- ============================================================ 3 -->
+<section id="components">
+<h2>3. Component assessment</h2>
+<div class="tbl"><table>
+<thead><tr><th>Stage / component</th><th>Implementation found</th><th>Assessment</th><th>Evidence or concern</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>Capture (phase 1)</td><td><code>AuditSaveChangesInterceptor.Capture</code>, owned and complex handling, no-op Modified skipped</td><td><span class="badge b-ok">CORRECT</span></td><td>ChangeState, ModelShape and ComplexType tests pass</td><td>None</td></tr>
+<tr><td>Finalize (phase 2)</td><td><code>MaterializeRecords</code> after the batch runs, so store-generated keys are present</td><td><span class="badge b-med">PARTIAL</span></td><td>An exception during materialization escapes the failure policy (AUD-003)</td><td>Route it through the failure mode</td></tr>
+<tr><td>Transaction strategy</td><td>Opens a transaction unless the caller or a <code>TransactionScope</code> owns one; rejects retrying strategies with clear guidance</td><td><span class="badge b-ok">CORRECT</span></td><td>TransactionLifecycle, FailureAndTransaction and RetryingStrategy tests</td><td>None</td></tr>
+<tr><td>Default sink</td><td><code>IDatabase.SaveChanges</code> on the audit rows only, then detached</td><td><span class="badge b-ok">CORRECT</span></td><td>No nested <code>SaveChanges</code>, no unrelated pending edits persisted (PersistenceTests)</td><td>None</td></tr>
+<tr><td>Redaction</td><td>Word-based name matcher, attributes and fluent API, mask or omit</td><td><span class="badge b-med">PARTIAL</span></td><td>Mechanism correct (<code>PasswordHash</code> → <code>"***"</code>); default list misses common framework secrets (AUD-002)</td><td>Extend defaults; add built-in type rules</td></tr>
+<tr><td>JSON serialization</td><td><code>Utf8JsonWriter</code> with a type switch, truncation guard, opt-in custom serializer</td><td><span class="badge b-med">PARTIAL</span></td><td>Throws on NaN/Infinity (AUD-003); <code>byte[]</code> truncation is silent (AUD-004)</td><td>Fix both</td></tr>
+<tr><td>Column fitting</td><td>Prefix plus <code>#~</code> plus SHA-256; full value kept in metadata</td><td><span class="badge b-ok">CORRECT</span></td><td>ColumnFitting tests and SQL Server hardening tests pass</td><td>None</td></tr>
+<tr><td>In-process immutability</td><td><code>AuditImmutabilityInterceptor</code>, <code>AuditSetBasedWriteGuard</code></td><td><span class="badge b-ok">CORRECT</span></td><td>AuditTrailIntegrity tests; P6 shows the documented escape hatch (AUD-006)</td><td>Log the escape hatch</td></tr>
+<tr><td>Database immutability guidance</td><td><code>docs/sql/audit-immutability.sql</code></td><td><span class="badge b-crit">INCORRECT</span></td><td>TRUNCATE and impersonation bypass confirmed on SQL Server 2022 (AUD-001)</td><td>Rewrite the script and docs</td></tr>
+<tr><td>Audited bulk operations</td><td>Key pre-read, 500-row chunks, optimistic match on values or concurrency tokens, <code>BulkOperationMaxRows</code></td><td><span class="badge b-ok">CORRECT</span></td><td>BulkOperation and BulkConcurrency tests pass on SQL Server. Performance figure (100k rows ≈ 15 s) not re-measured.</td><td>Consider a default cap</td></tr>
+<tr><td>ASP.NET Core providers</td><td>Claims-based user, correlation middleware with header validation</td><td><span class="badge b-ok">CORRECT</span></td><td>Identity tests; header charset and length checks hold. Correlation trust is AUD-005.</td><td>Optional hardening</td></tr>
+<tr><td>DI and pooling safety</td><td>Scoped interceptor, <code>EnsureSafeToShare</code>, <code>ValidateOnStart</code></td><td><span class="badge b-ok">CORRECT</span></td><td>Registration and SharedOptions tests</td><td>None</td></tr>
+<tr><td>External demo</td><td>HR API, Development-only header identity, Development-only audit endpoints (capped at 500 rows)</td><td><span class="badge b-ok">CORRECT</span></td><td>Read only; stale Swagger description (AUD-007)</td><td>Update text</td></tr>
+<tr><td>CI / publish</td><td>SHA-pinned actions, generated and masked SA password, test-skip guard, OIDC publishing</td><td><span class="badge b-na">NOT VERIFIED</span></td><td>Configuration read and looks right; workflows not executed</td><td>None</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ 4 -->
+<section id="findings">
+<h2>4. Detailed findings</h2>
+<div class="legend">
+  <span><span class="badge b-ok">CONFIRMED</span> reproduced by execution this session</span>
+  <span><span class="badge b-med">LIKELY</span> established from code, not executed</span>
+  <span><span class="badge b-na">NOT VERIFIED</span> needs evidence not available</span>
+</div>
+<p class="small">The probes live in a scratch console project (<code>&lt;scratchpad&gt;/probes/Program.cs</code>) that references the package project, plus three T-SQL scripts run against a throwaway SQL Server 2022 container whose database was dropped afterwards. No submitted file was modified.</p>
+
+<!-- AUD-001 -->
+<article class="finding sev-high" id="AUD-001">
+<h3><span class="id">AUD-001</span> Database "append-only" grants do not stop a db_owner application login <span class="badge b-high">HIGH</span> <span class="badge b-na">SECURITY</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>docs/sql/audit-immutability.sql:21-26</code> (grants <code>SELECT, INSERT</code>, denies only <code>UPDATE, DELETE</code>), <code>:35-49</code> (claim that the deny "holds even if the same login is also in db_datawriter or db_owner"); <code>README.md</code> Storage row; <code>docs/PERSISTENCE.md:347</code>; <code>docs/ARCHITECTURE.md</code> §5, where layer 3 is "the only one that stops a compromised application"</dd>
+<dt>Evidence</dt><dd>Ran against SQL Server 2022 (container), principal <code>app_probe</code> in <code>audit_writer</code> and <code>db_owner</code>, with the script's step 3 applied:
+<pre><code>DELETE: refused (229)
+UPDATE: refused (229)
+TRUNCATE: allowed
+rows remaining = 0</code></pre>
+Even with <code>DENY UPDATE, DELETE, ALTER, CONTROL</code> on the table:
+<pre><code>A. TRUNCATE with ALTER+CONTROL denied: refused (1088)
+F. db_owner app creates + impersonates a fresh db_owner user, then DELETE: allowed
+rows remaining = 0</code></pre>
+Control: a least-privilege login (<code>db_datareader</code> + <code>db_datawriter</code> + deny) gets <code>TRUNCATE: refused (1088)</code> and <code>DELETE: refused (229)</code>.</dd>
+<dt>Explanation</dt><dd><code>TRUNCATE TABLE</code> is governed by <code>ALTER</code>, not <code>DELETE</code>, so denying <code>DELETE</code> does not cover it. A <code>db_owner</code> member also holds <code>CONTROL DATABASE</code>: it can create a new user, add it to <code>db_owner</code>, and <code>EXECUTE AS</code> that user, who carries no deny. Object-level denies cannot constrain a database owner. EF applications very often run with <code>db_owner</code> because the same login applies migrations, and the demo auto-migrates at startup.</dd>
+<dt>Impact</dt><dd>This breaks invariant I2. Exploitability: anyone who gains code execution or SQL injection in the consuming app, or holds its connection string, can erase or rewrite the trail while the documentation tells operators they are protected. That is the exact threat the docs assign to this layer. False assurance in a compliance control is worse than a stated gap.</dd>
+<dt>Recommended fix</dt><dd>
+<ol>
+<li>Correct the claim. Say explicitly that grants protect only a principal that is <b>not</b> <code>db_owner</code>/<code>db_ddladmin</code> and has no <code>ALTER ANY USER</code>, <code>IMPERSONATE</code> or <code>CONTROL</code>.</li>
+<li>Add <code>DENY ALTER, CONTROL, TAKE OWNERSHIP ON dbo.AuditEntries TO [&lt;APP_LOGIN&gt;]</code>, and add a guard that fails loudly:
+<pre><code>IF IS_ROLEMEMBER('db_owner', '&lt;APP_LOGIN&gt;') = 1 OR IS_ROLEMEMBER('db_ddladmin', '&lt;APP_LOGIN&gt;') = 1
+    THROW 50001, 'Application login must not be db_owner/db_ddladmin; use a separate migration login.', 1;</code></pre></li>
+<li>Document the deployment pattern: a migration login (DDL) used only by the deployment pipeline, and a runtime login with <code>db_datareader</code>/<code>db_datawriter</code> plus the denies, both supplied from a secret store or environment, never from <code>appsettings</code>.</li>
+<li>Recommend the SQL Server 2022+ <code>LEDGER = ON (APPEND_ONLY = ON)</code> table as the default for compliance-grade deployments. It gives tamper evidence even against owners. Note that <code>TRUNCATE</code>/<code>DROP</code> on ledger tables are blocked or recorded.</li>
+</ol>
+Trade-off: ledger tables must be chosen before the first migration (already documented). Grants alone are cheaper but give no protection against an owner.</dd>
+<dt>Acceptance criteria</dt><dd>A SQL Server integration test that connects as the runtime principal created by the shipped script and asserts that <code>UPDATE</code>, <code>DELETE</code>, <code>TRUNCATE</code>, <code>DROP TABLE</code> and <code>CREATE USER</code>/<code>EXECUTE AS</code> all fail. The script refuses to run when the login is <code>db_owner</code>. The docs no longer claim protection under <code>db_owner</code>.</dd>
+</dl>
+</article>
+
+<!-- AUD-002 -->
+<article class="finding sev-high" id="AUD-002">
+<h3><span class="id">AUD-002</span> Default masking misses secrets stored in generically named columns (Identity tokens, Data Protection keys) <span class="badge b-high">HIGH</span> <span class="badge b-na">SECURITY / PRIVACY</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Redaction/AuditingDefaults.cs:21-26</code> (default list), with <code>AuditCaptureMode.OptOut</code> as the default (<code>Configuration/AuditOptions.cs:20</code>), and <code>docs/SENSITIVE-DATA.md</code>, which has no guidance for ASP.NET Core Identity or Data Protection tables</dd>
+<dt>Evidence</dt><dd>Probe P4, default options, entities shaped like <code>IdentityUserToken&lt;string&gt;</code>, EF's <code>DataProtectionKey</code> and a user table (values are fake probe strings):
+<pre><code>P4 UserToken: {"UserId":"u1","LoginProvider":"[AspNetUserStore]","Name":"AuthenticatorKey","Value":"PROBE-TOTP-SEED-VALUE"}
+P4 DataProtectionKey: {"Id":1,"FriendlyName":"key-1","Xml":"<key><masterKey>PROBE-KEY-MATERIAL</masterKey></key>"}
+P4 AppUser: {"Id":1,"Iban":"PROBE-IBAN","Otp":"987654","Passcode":"PROBE-PASSCODE","PasswordHash":"***","Pin":"1234","RecoveryCodes":"PROBE-CODES","SecurityStamp":"PROBE-STAMP"}</code></pre>
+Only <code>PasswordHash</code> was masked.</dd>
+<dt>Explanation</dt><dd>Redaction is purely name-based. ASP.NET Core Identity stores the authenticator (TOTP) key and recovery codes in <code>AspNetUserTokens.Value</code>, a column named <code>Value</code>. <code>PersistKeysToDbContext</code> stores the Data Protection key ring in <code>DataProtectionKeys.Xml</code>, which is unencrypted at rest by default on Linux and in containers. Both types usually live in the same <code>DbContext</code> as business data (<code>IdentityDbContext</code>), and opt-out mode audits them automatically.</dd>
+<dt>Impact</dt><dd>This breaks invariant I3. Exploitability: anyone with read access to the audit table can bypass MFA with the TOTP seeds and recovery codes, and can forge authentication cookies or antiforgery tokens with the key ring. That includes compliance and support users, BI exports, backups, and the demo's <code>/api/audits</code> in Development. Because the table is deliberately append-only, the leaked secrets cannot be removed without breaking the immutability guarantee.</dd>
+<dt>Recommended fix</dt><dd>
+<ul>
+<li>Ship built-in type rules: ignore (or mask every column of) <code>Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey</code>, and mask <code>IdentityUserToken&lt;&gt;.Value</code>. Match by CLR type name so the package does not take a dependency on either assembly.</li>
+<li>Extend <code>CommonSensitivePropertyNames</code> with <code>SecurityStamp</code>, <code>Pin</code>, <code>Otp</code>, <code>Passcode</code>, <code>RecoveryCode</code>, <code>AuthenticatorKey</code>, <code>Credential</code>, <code>Cvc</code> and <code>Seed</code>. The word matcher already handles plurals poorly (<code>RecoveryCodes</code>), so add both forms or teach it a plural <code>s</code>.</li>
+<li>Add a startup diagnostic (Debug/Information log) listing the audited string or binary properties of entities whose names contain Token, Key or Secret while the property itself is unmasked, so consumers see the exposure before data is written.</li>
+<li>Add an "Identity and Data Protection" section to <code>SENSITIVE-DATA.md</code>.</li>
+</ul>
+Alternative: make the Identity and Data Protection rules opt-out instead of opt-in. That is a safer default at the cost of surprising someone who really wants those rows audited.</dd>
+<dt>Acceptance criteria</dt><dd>With default options, saving an <code>IdentityUserToken&lt;string&gt;</code> and a <code>DataProtectionKey</code> (real types in the test project) yields audit JSON in which neither the <code>Value</code> nor the <code>Xml</code> canary appears. A canary scan test asserts that no default-list or built-in-rule value is present in any audit column, including <code>MetadataJson</code>.</dd>
+</dl>
+</article>
+
+<!-- AUD-003 -->
+<article class="finding sev-med" id="AUD-003">
+<h3><span class="id">AUD-003</span> Non-finite double/float values abort the business save, even in FailOpen <span class="badge b-med">MEDIUM</span> <span class="badge b-na">CORRECTNESS / RESILIENCE</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Serialization/AuditJsonSerializer.cs:218-223</code> (<code>WriteNumberValue(double/float)</code>); <code>Interception/AuditSaveChangesInterceptor.cs:206</code> and <code>:292</code> (<code>MaterializeRecords</code> runs outside the sink's <code>try/catch</code> at <code>:217</code>/<code>:305</code>)</dd>
+<dt>Evidence</dt><dd>Probe P1/P2, SQLite in-memory, entity <code>Reading { double Value = +Infinity }</code>:
+<pre><code>P1 FailureMode=FailClosed: threw ArgumentException: .NET number values such as positive and negative infinity cannot be written as valid JSON. ...; business rows persisted=0; audit rows=0; failureHandler calls=0
+P2 FailureMode=FailOpen:   threw ArgumentException: (same); business rows persisted=0; audit rows=0; failureHandler calls=0
+P1-control without auditing: saved 1 row(s)</code></pre></dd>
+<dt>Explanation</dt><dd><code>Utf8JsonWriter.WriteNumberValue</code> rejects non-finite numbers, and <code>SkipValidation</code> does not change that. The exception is thrown while records are being built, before the sink is called, so it bypasses the fail-open branch. The <code>finally</code> block then rolls back and detaches the entities.</dd>
+<dt>Impact</dt><dd>This breaks invariant I5 and contradicts <code>README.md:143</code>. A legal value on SQLite, PostgreSQL or Cosmos makes every save of that row fail. Teams that chose FailOpen specifically to protect availability lose the write and get no handler callback. SQL Server is not affected because it rejects these values itself. The trigger is uncommon (sensor or analytics data, division results), hence Medium.</dd>
+<dt>Recommended fix</dt><dd>In <code>WriteValue</code>, write non-finite numbers as strings:
+<pre><code>case double db when !double.IsFinite(db): writer.WriteStringValue(db.ToString(CultureInfo.InvariantCulture)); break;
+case float f  when !float.IsFinite(f):    writer.WriteStringValue(f.ToString(CultureInfo.InvariantCulture)); break;</code></pre>
+Defence in depth: wrap <code>MaterializeRecords</code> so that any non-cancellation exception becomes <code>writeFailure</code> and follows the configured failure mode, or degrade per property to the existing <code>&lt;serialization-failed&gt;</code> marker.</dd>
+<dt>Acceptance criteria</dt><dd>Tests that save <code>NaN</code>, <code>+Infinity</code> and <code>-Infinity</code> for <code>double</code> and <code>float</code> under both failure modes: the business row commits and the audit JSON contains <code>"NaN"</code>/<code>"Infinity"</code>. A test in which an injected serializer fault in FailOpen invokes the handler once and commits the business row.</dd>
+</dl>
+</article>
+
+<!-- AUD-005 -->
+<article class="finding sev-low" id="AUD-005">
+<h3><span class="id">AUD-005</span> Inbound correlation ID is trusted, so a caller can join another request's audit group <span class="badge b-low">LOW</span> <span class="badge b-na">SECURITY / INTEGRITY</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/AspNetCore/Providers/HttpContextProviders.cs:102-111</code>; <code>docs/PERSISTENCE.md:196-198</code> (covers injection only)</dd>
+<dt>Evidence</dt><dd><pre><code>P5 inbound X-Correlation-ID 'victim-request-0001' -> stored CorrelationId='victim-request-0001'</code></pre></dd>
+<dt>Explanation</dt><dd>The header is validated for length and character set, which correctly blocks injection, and is then adopted as-is. The fallback, <code>Activity.Current.TraceId</code>, is also client-influenced through an inbound <code>traceparent</code> header.</dd>
+<dt>Impact</dt><dd>Any authenticated caller can make their changes appear in <code>WHERE CorrelationId = @id</code> for someone else's request, which muddies an investigation. User attribution itself is unaffected because it comes from claims. Low.</dd>
+<dt>Recommended fix</dt><dd>Add <code>AspNetCoreAuditOptions.TrustInboundCorrelationHeader</code> (default <code>true</code> for compatibility; recommend <code>false</code> on internet-facing edges), or always generate a server ID and keep the inbound value in <code>MetadataJson</code> as <code>inboundCorrelationId</code>. Document that correlation is a convenience key, not an integrity control.</dd>
+<dt>Acceptance criteria</dt><dd>With the option off, a request carrying <code>X-Correlation-ID: X</code> produces audit rows whose <code>CorrelationId</code> is not <code>X</code> and whose metadata records <code>X</code>.</dd>
+</dl>
+</article>
+
+<!-- AUD-004 -->
+<article class="finding sev-low" id="AUD-004">
+<h3><span class="id">AUD-004</span> byte[] values over MaxValueLength are truncated silently <span class="badge b-low">LOW</span> <span class="badge b-na">CORRECTNESS</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Serialization/AuditJsonSerializer.cs:236-238</code>; <code>README.md:302</code></dd>
+<dt>Evidence</dt><dd><pre><code>P3 MaxValueLength=16, 64-byte blob + 64-char string -&gt;
+NewValues={"Id":1,"Data":"AAECAwQFBgcICQoLDA0ODw==","Note":"xxxxxxxxxxxxxxxx…[truncated]"}</code></pre>
+The string carries a marker. The blob is cut to 16 bytes with no indication.</dd>
+<dt>Explanation / impact</dt><dd>A reader cannot tell a truncated blob from a genuine short one, so the audit record misstates the value. This also contradicts the README.</dd>
+<dt>Recommended fix</dt><dd>Emit an object such as <code>{"$truncated":true,"length":64,"sha256":"…","prefix":"…"}</code>, or append the same <code>…[truncated]</code> marker after the base64.</dd>
+<dt>Acceptance criteria</dt><dd>A blob longer than <code>MaxValueLength</code> yields JSON that states it was truncated and gives the original length.</dd>
+</dl>
+</article>
+
+<!-- AUD-006 -->
+<article class="finding sev-low" id="AUD-006">
+<h3><span class="id">AUD-006</span> AuditSuppressionScope silently disables auditing and permits forged records, with no trace <span class="badge b-low">LOW</span> <span class="badge b-na">SECURITY HARDENING</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Interception/AuditSuppressionScope.cs:27, 40</code>; consulted at <code>AuditSaveChangesInterceptor.cs:491</code> and <code>AuditImmutabilityInterceptor.cs:67</code></dd>
+<dt>Evidence</dt><dd><pre><code>P6 forged AuditEntry inside AuditSuppressionScope: saved=1, stored UserId=someone-else, Source=&lt;null&gt;</code></pre></dd>
+<dt>Explanation / impact</dt><dd>This is the documented escape hatch for import tooling (by design). However, any code in the process can enter it, and nothing records that it happened. A forged row looks like a genuine one except for a null <code>Source</code>. The in-process guards are documented as accident prevention, which limits the severity, but the scope also erases the evidence of misuse.</dd>
+<dt>Recommended fix</dt><dd>Log a Warning event (with the caller's assembly) each time the scope is entered. Stamp every <code>AuditEntry</code> inserted under suppression with <code>MetadataJson.importedUnderSuppression = true</code>. Consider requiring an explicit <code>AllowAuditSuppression</code> option.</dd>
+<dt>Acceptance criteria</dt><dd>Entering the scope emits one Warning log event. Rows written inside it carry the import marker.</dd>
+</dl>
+</article>
+
+<!-- AUD-007 -->
+<article class="finding sev-low" id="AUD-007">
+<h3><span class="id">AUD-007</span> Stale demo Swagger description <span class="badge b-low">LOW</span> <span class="badge b-na">MAINTAINABILITY / DOCS</span> <span class="badge b-ok">CONFIRMED</span></h3>
+<dl>
+<dt>Location</dt><dd><code>Demo/Simform.Data.Auditing.ExternalDemo.Api/Program.cs:17-21</code></dd>
+<dt>Evidence</dt><dd>The text says <code>Simform.Data.Auditing.AspNetCore</code> is consumed "as ordinary NuGet packages" and refers to <code>…ExternalDemo.sln</code>. The packages were merged at 2.0.0, the csproj references only <code>Simform.Data.Auditing</code> 3.1.0, and the solution file is <code>.slnx</code>.</dd>
+<dt>Recommended fix</dt><dd>Update the text to name the single package and the <code>.slnx</code> file.</dd>
+<dt>Acceptance criteria</dt><dd>The Swagger description matches the csproj and the solution file name.</dd>
+</dl>
+</article>
+</section>
+
+<!-- ============================================================ 5 -->
+<section id="security">
+<h2>5. Security review summary</h2>
+<div class="tbl"><table>
+<thead><tr><th>#</th><th>Dimension</th><th>Result</th><th>Evidence</th><th>IDs</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Secrets management</td><td><span class="badge b-ok">PASS</span></td><td>Pattern scan of tracked files and all 7 commits found 8 hits in the working tree, all fake test fixture values or CI's runtime-generated, masked SA password variable. 0 real secrets. No <code>.env</code>, key or certificate files tracked. CI generates a per-run password; publishing uses OIDC with no stored API key.</td><td>none</td></tr>
+<tr><td>2</td><td>Authentication and session</td><td><span class="badge b-na">N/A</span></td><td>The library assumes no auth mechanism and reads the host's principal; unauthenticated users are recorded as null, never invented. The demo has no auth by documented scope (Development-only header identity), which is a production-readiness gap, not a defect.</td><td>none</td></tr>
+<tr><td>3</td><td>Authorization</td><td><span class="badge b-na">N/A</span></td><td>The library exposes no endpoints. The demo's <code>/api/audits</code> returns 404 outside Development and caps results at 500.</td><td>none</td></tr>
+<tr><td>4</td><td>Input handling and injection</td><td><span class="badge b-ok">PASS</span></td><td>No raw SQL in the package (grep for <code>FromSql</code>/<code>ExecuteSql</code> found only doc comments). All writes go through EF parameterization. The correlation header is checked for charset and length.</td><td>AUD-005 (collision, Low)</td></tr>
+<tr><td>5</td><td>Output and web surface</td><td><span class="badge b-na">NOT VERIFIED</span></td><td>The demo was not run. Swagger is Development-only per <code>Program.cs</code>.</td><td>none</td></tr>
+<tr><td>6</td><td>Network, SSRF, TLS</td><td><span class="badge b-ok">PASS</span></td><td>No outbound calls. <code>TrustServerCertificate=true</code> appears only in the test fixture and the demo's local development connection string.</td><td>none</td></tr>
+<tr><td>7</td><td>Cryptography</td><td><span class="badge b-ok">PASS</span></td><td>SHA-256 is used only for deterministic column fitting, not as a security control. GUID v7 IDs are not used as secrets.</td><td>none</td></tr>
+<tr><td>8</td><td>Data protection and privacy</td><td><span class="badge b-high">FINDING</span></td><td>Masking works as designed but misses common framework secrets. The audit table keeps every historical value forever; <code>SENSITIVE-DATA.md</code> §6 states this plainly.</td><td>AUD-002</td></tr>
+<tr><td>9</td><td>Dependencies and supply chain</td><td><span class="badge b-ok">PASS</span></td><td><code>dotnet list package --vulnerable --include-transitive</code>: none. Central package management, nuget.org-only <code>nuget.config</code>, NuGet audit on, actions pinned by SHA. No <code>packages.lock.json</code> (optional hardening).</td><td>none</td></tr>
+<tr><td>10</td><td>Containers and IaC</td><td><span class="badge b-na">N/A</span></td><td>No Dockerfile. CI's SQL Server container is throwaway and per run.</td><td>none</td></tr>
+<tr><td>11</td><td>Denial of service and abuse</td><td><span class="badge b-ok">PASS</span></td><td><code>MaxValueLength</code> bounds values; bulk operations work in chunks. <code>BulkOperationMaxRows</code> defaults to unlimited, so consider a default cap. Audit-table growth and retention are left to the consumer (documented).</td><td>none</td></tr>
+<tr><td>12</td><td>Logging and audit</td><td><span class="badge b-high">FINDING</span></td><td>Log templates carry counts and IDs only, never values. Tamper resistance at the database layer is bypassable as documented, and the suppression scope is unlogged.</td><td>AUD-001, AUD-006</td></tr>
+<tr><td>13</td><td>Technology-specific (EF Core / ORM)</td><td><span class="badge b-med">FINDING</span></td><td>Transactions, scoped interceptor, pooling check and set-based guard are all correct. Serializer edge case found.</td><td>AUD-003</td></tr>
+</tbody></table></div>
+<p class="small">Secret scan tool: no gitleaks or trufflehog was available, so I ran a <code>git grep</code> pattern scan (password, secret, api key, token, connection string assignments, private-key headers, AWS, GitHub, NuGet and Slack token prefixes) over the working tree and every commit. All hits were inspected with their values masked, and none is printed here.</p>
+</section>
+
+<!-- ============================================================ 6 -->
+<section id="positives">
+<h2>6. Green flags (positive observations)</h2>
+<ul>
+  <li><b>Atomicity done properly.</b> The interceptor opens the transaction in <code>SavingChanges</code> because EF commits its implicit transaction before <code>SavedChanges</code> (<code>DefaultAuditTransactionStrategy.cs</code>; <code>AuditSaveChangesInterceptor.cs:140-186</code>). The transaction is released on failure, cancellation and the concurrency-exception path, which raises neither interceptor event (<code>:365-467</code>). Covered by TransactionLifecycle and FailureAndTransaction tests, which pass on SQL Server.</li>
+  <li><b>Correct audit for store-generated keys.</b> Two-phase capture: original values in phase 1, keys and new values after the batch (<code>:853-932</code>), so inserted rows never get <code>EntityId = 0</code>.</li>
+  <li><b>No lies about values.</b> A Modified entry with no real change is skipped. An attached-but-never-loaded entity is flagged <code>originalValuesUnavailable</code> (<code>:636-641</code>). On rollback, accepted entries are detached so the context never claims data the database does not hold (<code>:952-961</code>).</li>
+  <li><b>Fail-closed by default; fail-open needs a destination.</b> The constructor refuses FailOpen without an <code>IAuditFailureHandler</code> (<code>:86-93</code>). Commit failures in FailOpen still hand the records to the handler.</li>
+  <li><b>Attribution safety.</b> The scoped interceptor plus <code>EnsureSafeToShare</code> refuses pooled or shared contexts with scope-capturing providers. Built-in providers are marked <code>[AuditScopeIndependent]</code>.</li>
+  <li><b>Masking is careful where it applies.</b> Word-boundary matching (<code>ResetToken</code>, <code>client_secret</code>, <code>APIKey</code>). Values are masked rather than dropped, so <code>ChangedColumns</code> still shows that a secret changed. P4 confirmed <code>PasswordHash</code> → <code>"***"</code>.</li>
+  <li><b>Write never fails on long values.</b> Bounded columns are fitted with a readable prefix plus SHA-256, and the full value is kept in metadata. <code>ForEntity</code> applies the same rule, so lookups still match. SQL Server hardening tests pass.</li>
+  <li><b>Set-based writes handled honestly.</b> Audited wrappers use optimistic matching on read values or concurrency tokens and throw <code>AuditConcurrencyException</code> rather than mis-attributing a change. The README states the limitation and its cost instead of hiding it.</li>
+  <li><b>Engineering hygiene.</b> Zero warnings with <code>TreatWarningsAsErrors</code> and analyzers. Central package management. Options validated at startup. Source-generated <code>LoggerMessage</code>. Build output, <code>.vs/</code> and <code>artifacts/</code> are present locally but correctly git-ignored.</li>
+  <li><b>CI and supply chain.</b> Actions pinned by commit SHA. Tests run on two EF versions against real SQL Server, and the run fails if any test is skipped. Publishing goes through NuGet Trusted Publishing (OIDC).</li>
+  <li><b>Documentation quality.</b> ARCHITECTURE, PERSISTENCE, IDENTITY and SENSITIVE-DATA explain the reasons behind each design choice, and IMPLEMENTATION-NOTES records deviations from the proposal.</li>
+</ul>
+</section>
+
+<!-- ============================================================ 7 -->
+<section id="testing">
+<h2>7. Testing results and validation gaps</h2>
+<div class="tbl"><table>
+<thead><tr><th>Command</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><code>dotnet build -c Release</code></td><td>Succeeded, 0 warnings, 0 errors, 28 s (SDK 10.0.301)</td></tr>
+<tr><td><code>dotnet test -c Release</code> (no SQL Server reachable)</td><td>210 passed, 17 skipped, 0 failed, 25 s. LocalDB on the review machine failed to start, so it skipped cleanly as documented.</td></tr>
+<tr><td><code>dotnet test -c Release</code> with <code>SIMFORM_AUDITING_TEST_SQLSERVER</code> set to a throwaway SQL Server 2022 container (credentials from the environment, generated per run)</td><td><b>227 passed, 0 skipped, 0 failed, 21 s</b></td></tr>
+<tr><td><code>dotnet list package --vulnerable --include-transitive</code></td><td>No vulnerable packages in either project</td></tr>
+<tr><td><code>dotnet list package --outdated</code></td><td>EF Core 11.0.0 exists; the declared range <code>[10.0.12, 11.0.0)</code> excludes it on purpose because of the EF1001 internal API</td></tr>
+<tr><td><code>dotnet pack -c Release</code></td><td><code>Simform.Data.Auditing.3.1.0.nupkg</code> and <code>.snupkg</code>; the package contains the dll, XML docs, README and LICENSE</td></tr>
+<tr><td>Probe app P1–P6 (<code>&lt;scratchpad&gt;/probes</code>)</td><td>Reproduced AUD-002 to AUD-006 (output quoted in each finding)</td></tr>
+<tr><td>T-SQL grant probes (3 scripts, throwaway database)</td><td>Reproduced AUD-001 and validated the least-privilege control</td></tr>
+</tbody></table></div>
+<h3>What the tests do not cover</h3>
+<ul>
+  <li>Non-finite floating-point values, <code>byte[]</code> truncation, and unsigned or <code>char</code> types. A grep for <code>NaN</code>, <code>Infinity</code> and <code>byte[]</code> in <code>tests/</code> returns nothing.</li>
+  <li>Real ASP.NET Core Identity and Data Protection entity types under default options.</li>
+  <li>Database-permission behaviour: the immutability script is never executed by a test.</li>
+  <li>Providers other than SQLite and SQL Server (PostgreSQL, Cosmos, MySQL), despite the claim of provider independence.</li>
+  <li>Concurrency of many simultaneous requests through one host, to prove attribution under load (unit-level scoping is tested).</li>
+  <li>The README performance figure (100k-row audited delete in about 15 s) was not re-measured.</li>
+  <li>The demo API's end-to-end run and the CI and publish workflows were not executed.</li>
+</ul>
+<p>Test quality: the tests assert stored JSON and database state rather than mocks. Integration tests use real SQLite and SQL Server, and negative paths (rollback, cancellation, concurrency) are present. Spot-check: removing the interceptor-owned transaction would fail <code>FailureAndTransactionTests</code>, because they assert the business row is absent after an audit failure.</p>
+</section>
+
+<!-- ============================================================ 8 -->
+<section id="quality">
+<h2>8. Quality evaluation (domain-specific)</h2>
+<p>An evaluation-set template built from the invariants in §2. Expected values come from the package's own contract. Measure each on every supported provider.</p>
+<div class="tbl"><table>
+<thead><tr><th>Scenario</th><th>Expected behaviour</th><th>Metric</th><th>How to measure</th></tr></thead>
+<tbody>
+<tr><td>I1: mixed Added, Modified and Deleted batch, composite, owned and complex keys</td><td>One record per audited entity, correct action and key</td><td>Record count ÷ changed audited entities = 1.0</td><td>Integration test per provider, comparing the tracker snapshot to audit rows</td></tr>
+<tr><td>I1: fault injection between business write and audit write</td><td>Both or neither are committed (FailClosed)</td><td>Orphan business rows = 0</td><td>Fault-injecting sink; count rows after rollback</td></tr>
+<tr><td>I2: runtime principal attempts UPDATE, DELETE, TRUNCATE, DROP, impersonation</td><td>All refused</td><td>Refused ÷ attempted = 1.0</td><td>SQL test running as the runtime login created by the shipped script</td></tr>
+<tr><td>I3: canary secrets in every default-list name, Identity token and DP key</td><td>No canary appears in any audit column</td><td>Canary hits = 0</td><td><code>LIKE '%CANARY%'</code> scan over the AuditEntries table</td></tr>
+<tr><td>I4: N parallel requests, each with a distinct user</td><td>Each record carries its own request's user and correlation ID</td><td>Misattributed rows = 0</td><td>Load test with <code>WebApplicationFactory</code>, then join audit rows to the request log</td></tr>
+<tr><td>I5: fuzzed legal values (NaN, ±Infinity, max-length strings, surrogate pairs, large blobs, unsigned types)</td><td>Business write commits; the audit value is faithful or explicitly marked</td><td>Save failure rate = 0</td><td>Property-based test (e.g. FsCheck) over entity values</td></tr>
+<tr><td>Overhead</td><td>Within budget agreed by the consumer (not given in the requirements)</td><td>p50 and p95 <code>SaveChanges</code> latency, audited vs plain; audited bulk rows per second</td><td>BenchmarkDotNet against SQL Server</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section id="plan">
+<h2>9. Prioritised remediation plan</h2>
+<div class="tbl"><table>
+<thead><tr><th>Phase</th><th>Recommendation</th><th>Findings</th><th>Expected outcome</th><th>Definition of done</th></tr></thead>
+<tbody>
+<tr><td><span class="badge b-high">1 MUST</span></td><td>Correct the database immutability script and docs: separate runtime and migration logins, a <code>db_owner</code> guard, <code>DENY ALTER</code>, ledger table recommended</td><td>AUD-001</td><td>Operators get a control that actually holds</td><td>SQL permission test passes; docs corrected</td></tr>
+<tr><td><span class="badge b-high">1 MUST</span></td><td>Built-in masking or ignore rules for Identity tokens and Data Protection keys; extend the default name list; startup diagnostic</td><td>AUD-002</td><td>No MFA seeds or key material in audit tables by default</td><td>Canary test with real Identity and DP types passes</td></tr>
+<tr><td><span class="badge b-med">2 SHOULD</span></td><td>Serialize non-finite numbers as strings; route materialization failures through the failure mode</td><td>AUD-003</td><td>FailOpen contract and "legal value" claim hold</td><td>NaN and Infinity tests pass in both modes</td></tr>
+<tr><td><span class="badge b-med">2 SHOULD</span></td><td>Option to stop trusting the inbound correlation header</td><td>AUD-005</td><td>Correlation groups cannot be spoofed at the edge</td><td>Option and test added</td></tr>
+<tr><td><span class="badge b-low">3 NICE</span></td><td>Truncation marker for <code>byte[]</code>; log and stamp suppression scope use; fix the demo text; consider a default <code>BulkOperationMaxRows</code> and <code>packages.lock.json</code></td><td>AUD-004, AUD-006, AUD-007</td><td>Faithful records and an observable escape hatch</td><td>Tests for the marker and the warning log</td></tr>
+</tbody></table></div>
+<p class="small">No exposed live credentials were found, so no revoke-and-rotate step is needed.</p>
+</section>
+
+<!-- ============================================================ 10 -->
+<section id="feedback">
+<h2>10. Developer feedback</h2>
+<p>This is a well-engineered PoC. It handles the parts most audit libraries get wrong: the interceptor-owned transaction, two-phase capture, scoped attribution, rollback hygiene and honest limitations. The test suite runs against real databases and checks real outcomes. The remaining issues sit at the edges where the library meets the database's permission model and the consumer's real schema.</p>
+<h3>Required</h3>
+<ol>
+  <li>Rework <code>docs/sql/audit-immutability.sql</code> and the related doc claims (AUD-001). Lead with "the runtime login must not be <code>db_owner</code>", add the guard and <code>DENY ALTER</code>, and recommend ledger tables for compliance use.</li>
+  <li>Protect ASP.NET Core Identity tokens and Data Protection keys by default, and widen the default secret-name list (AUD-002).</li>
+</ol>
+<h3>Recommended</h3>
+<ol>
+  <li>Handle non-finite numbers and make materialization failures follow the configured failure mode (AUD-003).</li>
+  <li>Add a way to distrust the inbound correlation header (AUD-005).</li>
+</ol>
+<h3>Optional</h3>
+<ol>
+  <li>Mark truncated blobs (AUD-004), log suppression-scope use (AUD-006), and refresh the demo's Swagger text (AUD-007).</li>
+</ol>
+<h3>Include in the next submission</h3>
+<ul>
+  <li>The new tests named in each finding's acceptance criteria, including a SQL Server permission test.</li>
+  <li>At least one run against a third provider (for example PostgreSQL with Testcontainers) to back the provider-independence claim.</li>
+  <li>A short benchmark (BenchmarkDotNet) for audited vs plain <code>SaveChanges</code> and the bulk-delete figure.</li>
+</ul>
+</section>
+
+<!-- ============================================================ 11 -->
+<section id="checklist">
+<h2>11. Acceptance checklist</h2>
+<div class="tbl"><table>
+<thead><tr><th>Criterion</th><th>Status</th><th>Evidence or what is needed</th></tr></thead>
+<tbody>
+<tr><td>Builds cleanly with analyzers and warnings-as-errors</td><td><span class="badge b-ok">PASS</span></td><td>0 warnings, 0 errors</td></tr>
+<tr><td>Full test suite passes, including SQL Server</td><td><span class="badge b-ok">PASS</span></td><td>227 / 227 on SQL Server 2022</td></tr>
+<tr><td>Added, Modified and Deleted captured automatically with user, time, entity, key, old/new values and correlation ID</td><td><span class="badge b-ok">PASS</span></td><td>Tests plus probes P3, P4 and P6 output</td></tr>
+<tr><td>Composite, shadow and store-generated keys; owned and complex types</td><td><span class="badge b-ok">PASS</span></td><td>ModelShape, ComplexType and SQL Server composite-key tests</td></tr>
+<tr><td>Audit write atomic with the business write</td><td><span class="badge b-ok">PASS</span></td><td>FailureAndTransaction and TransactionLifecycle tests</td></tr>
+<tr><td>Failure modes behave as documented</td><td><span class="badge b-med">PARTIAL</span></td><td>Correct for sink and commit failures; FailOpen bypassed by AUD-003</td></tr>
+<tr><td>Sensitive data never stored</td><td><span class="badge b-med">PARTIAL</span></td><td>Mechanism works; defaults miss framework secrets (AUD-002)</td></tr>
+<tr><td>Audit records immutable</td><td><span class="badge b-med">PARTIAL</span></td><td>EF layers pass; database guidance fails for db_owner (AUD-001)</td></tr>
+<tr><td>Set-based operations audited or clearly excluded</td><td><span class="badge b-ok">PASS</span></td><td>Audited wrappers tested on SQL Server; limitation documented</td></tr>
+<tr><td>No vulnerable dependencies</td><td><span class="badge b-ok">PASS</span></td><td>dotnet list package --vulnerable</td></tr>
+<tr><td>No secrets in source or history</td><td><span class="badge b-ok">PASS</span></td><td>Pattern scan, 0 real secrets</td></tr>
+<tr><td>Package installable by an external consumer</td><td><span class="badge b-na">NOT VERIFIED</span></td><td><code>dotnet pack</code> passes; installing and running the demo was not executed (needs a SQL Server instance)</td></tr>
+<tr><td>Provider independence</td><td><span class="badge b-na">NOT VERIFIED</span></td><td>Verified on SQLite and SQL Server only</td></tr>
+<tr><td>Performance claims</td><td><span class="badge b-na">NOT VERIFIED</span></td><td>Needs a benchmark run</td></tr>
+</tbody></table></div>
+</section>
+
+<footer>
+  <p>Assumptions: requirements were taken from the README and docs (no separate acceptance criteria were supplied), and findings are judged against the package's own stated contract. Scratch artefacts (probe app and T-SQL scripts) are kept outside the repository; the SQL Server container and its generated credentials were deleted after the run. No submitted file was modified.</p>
+  <p><b>Redaction check:</b> I searched this report for key, token, password, secret and connection-string values, private-key headers, loopback and private addresses, internal hostnames and credentials in URLs. Database hosts appear only as placeholders, the probe values are fake canaries, and the result is clean.</p>
+</footer>
+</main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  try {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict' });
+  } catch (e) { /* plain-text fallback stays visible */ }
+</script>
+</body>
+</html>

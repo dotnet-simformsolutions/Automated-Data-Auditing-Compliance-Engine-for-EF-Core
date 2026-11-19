@@ -22,7 +22,29 @@ public static class AuditingDefaults
     [
         "Password", "PasswordHash", "PasswordSalt", "Token", "RefreshToken", "AccessToken",
         "Secret", "ClientSecret", "ApiKey", "PrivateKey", "Ssn", "SocialSecurityNumber",
-        "CreditCard", "CardNumber", "Cvv", "Passphrase", "ConnectionString",
+        "CreditCard", "CardNumber", "Cvv", "Cvc", "Passphrase", "Passcode", "Pin", "Otp",
+        "SecurityStamp", "AuthenticatorKey", "RecoveryCode", "RecoveryCodes", "Credential",
+        "Credentials", "ConnectionString",
+    ];
+
+    /// <summary>
+    /// Framework-owned properties that hold secrets under generic names, masked by type rather
+    /// than by name. The default content of <see cref="AuditOptions.SensitiveEntityProperties"/>.
+    /// </summary>
+    /// <remarks>
+    /// <list type="bullet">
+    /// <item><description><c>IdentityUserToken.Value</c> — ASP.NET Core Identity's authenticator
+    /// (TOTP) key, recovery codes and stored external tokens.</description></item>
+    /// <item><description><c>DataProtectionKey.Xml</c> — the Data Protection key ring persisted by
+    /// <c>PersistKeysToDbContext</c>, which protects authentication cookies and antiforgery
+    /// tokens. It is unencrypted at rest unless a key encryptor is configured.</description></item>
+    /// </list>
+    /// An audit table is append-only, so a secret that reaches it cannot be removed afterwards.
+    /// </remarks>
+    public static IReadOnlyList<string> FrameworkSensitiveProperties { get; } =
+    [
+        "Microsoft.AspNetCore.Identity.IdentityUserToken.Value",
+        "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey.Xml",
     ];
 }
 

@@ -1,4 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Simform.Data.Auditing.Interception;
@@ -62,17 +65,44 @@ public sealed class AuditImmutabilityInterceptor : SaveChangesInterceptor
             // Audit records are produced by the pipeline, never by application code: a row added
             // here outside a sink write would be indistinguishable from a genuine record. Import
             // and migration tooling opts in explicitly with AuditSuppressionScope.
-            if (entry.State == EntityState.Added
-                && !AuditSinkWriteScope.IsActive
-                && !AuditSuppressionScope.IsSuppressed)
+            if (entry.State == EntityState.Added && !AuditSinkWriteScope.IsActive)
             {
-                throw new AuditEntryImmutableException(
-                    $"Audit record {entry.Entity.Id} was added by application code. Audit records are "
-                    + "written only by the auditing pipeline, so a hand-made one cannot be told apart from "
-                    + "a genuine record. Import or migration tooling that must write audit rows directly "
-                    + "can do so inside AuditSuppressionScope.Enter().");
+                if (!AuditSuppressionScope.IsSuppressed)
+                {
+                    throw new AuditEntryImmutableException(
+                        $"Audit record {entry.Entity.Id} was added by application code. Audit records are "
+                        + "written only by the auditing pipeline, so a hand-made one cannot be told apart from "
+                        + "a genuine record. Import or migration tooling that must write audit rows directly "
+                        + "can do so inside AuditSuppressionScope.Enter().");
+                }
+
+                // Allowed, but labelled: an imported row must stay distinguishable from one the
+                // pipeline produced, or the escape hatch could be used to forge history unnoticed.
+                MarkImported(entry);
             }
         }
+    }
+
+    /// <summary>The <c>MetadataJson</c> key stamped on audit rows written inside <see cref="AuditSuppressionScope"/>.</summary>
+    public const string ImportedMetadataKey = "importedUnderSuppression";
+
+    private static void MarkImported(EntityEntry<AuditEntry> entry)
+    {
+        var property = entry.Property(e => e.MetadataJson);
+        JsonObject metadata;
+        try
+        {
+            metadata = property.CurrentValue is { Length: > 0 } existing
+                ? JsonNode.Parse(existing) as JsonObject ?? new JsonObject { ["originalMetadata"] = existing }
+                : [];
+        }
+        catch (JsonException)
+        {
+            metadata = new JsonObject { ["originalMetadata"] = property.CurrentValue };
+        }
+
+        metadata[ImportedMetadataKey] = true;
+        property.CurrentValue = metadata.ToJsonString();
     }
 }
 

@@ -830,3 +830,34 @@ Tests: 227 (210 SQLite + 17 SQL Server), all passing against SQL Server 2022, up
 `SqlServerHardeningTests`. One existing assertion changed by design:
 `Bulk_update_reads_new_values_in_chunks_not_row_by_row` now allows the keys `SELECT` plus two per
 chunk.
+
+## 19. Unreleased — PoC review fixes (2026-11-19)
+
+Each change below was reproduced first and has a regression test. Version left at 3.1.0: bumping
+it (3.2.0 suggested — new options, more masking by default) is a release decision.
+
+- **Database grants did not hold for a `db_owner` runtime login (AUD-001).** `DENY UPDATE, DELETE`
+  does not stop `TRUNCATE` (needs `ALTER`), and a `db_owner` member can create and impersonate a
+  fresh `db_owner` user. `docs/sql/audit-immutability.sql` is now a parameterised sqlcmd script
+  (`AppPrincipal`, `AuditTable`) that refuses a principal in `db_owner`/`db_ddladmin`/
+  `db_securityadmin`/`db_accessadmin` or holding database-wide `ALTER ANY USER`, `CONTROL` and the
+  like; denies `UPDATE, DELETE, ALTER, TAKE OWNERSHIP`; and verifies the result as the principal.
+  `CONTROL` is deliberately not denied: `DENY CONTROL` also denies `INSERT`/`SELECT` (caught by the
+  script's own verification step). `SqlServerImmutabilityScriptTests` runs the shipped file.
+  Ledger behaviour was checked too: `UPDATE`, `DELETE` and `TRUNCATE` are refused even for `sa`.
+- **Framework secrets in generic columns (AUD-002).** New `AuditOptions.SensitiveEntityProperties`
+  (type-scoped rules, base types and generic definitions included), defaulting to
+  `IdentityUserToken.Value` and `DataProtectionKey.Xml`. Name list extended with `Cvc`, `Passcode`,
+  `Pin`, `Otp`, `SecurityStamp`, `AuthenticatorKey`, `RecoveryCode(s)`, `Credential(s)`.
+- **Non-finite numbers failed the save, even fail-open (AUD-003).** Written as `"NaN"`,
+  `"Infinity"`, `"-Infinity"`. Any exception while building records now follows the failure mode
+  (fail-closed: `AuditWriteException`; fail-open: handler, business write kept).
+- **`byte[]` truncation had no marker (AUD-004).** Now `…[truncated](N bytes)`.
+- **Caller-chosen correlation ids (AUD-005).** `AspNetCoreAuditOptions.TrustInboundCorrelationHeader`
+  (default `true`).
+- **Unobservable suppression (AUD-006).** A suppressed save with changes logs Warning 1106; rows
+  inserted under `AuditSuppressionScope` get `"importedUnderSuppression": true` in `MetadataJson`.
+- Test project pins `System.Security.Cryptography.Xml` 10.0.13 (vulnerable 10.0.12 comes in with
+  the test-only Data Protection package).
+
+Tests: 262 (242 SQLite + 20 SQL Server), all passing against SQL Server 2022.

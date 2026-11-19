@@ -195,7 +195,9 @@ across every entity type, in one query — served by `IX_AuditEntries_Correlatio
 
 The inbound header is attacker-controlled, so it is length- and character-checked before being
 stored. A caller sending rubbish gets a generated id instead of injecting it into an indexed column
-and into logs.
+and into logs. A well-formed value is still caller-chosen, so a caller can reuse another request's
+id and appear in its correlation group: correlation is a convenience key, not an integrity control.
+On an internet-facing edge set `AspNetCoreAuditOptions.TrustInboundCorrelationHeader = false`.
 
 ---
 
@@ -340,11 +342,15 @@ Four layers, each stopping something the one before it does not.
 | Type | `AuditEntry` is sealed with init-only properties | Code that did not mean to |
 | EF | `AuditImmutabilityInterceptor` throws on a `Modified` or `Deleted` entry, and on an `Added` one that application code created (the pipeline's own writes are marked; import tooling can opt in with `AuditSuppressionScope`); `AuditSetBasedWriteGuard` (a query interceptor, attached by `AddDataAuditing(sp)`) throws `AuditEntryImmutableException` for `ExecuteUpdate`/`ExecuteDelete` targeting `AuditEntry`, including a projection over a query that reads it | Tracked edits — a stray `Update`, a cascade delete — hand-made records that would pass for genuine ones, and set-based cleanup written against the model |
 | Schema | `ISJSON` check constraints on every JSON column | Malformed JSON, whatever wrote it |
-| Database | `DENY UPDATE, DELETE` — see [`sql/audit-immutability.sql`](sql/audit-immutability.sql) | Raw SQL (`ExecuteSql`), other tools and applications, a compromised application, a query window |
+| Database | `DENY UPDATE, DELETE, ALTER, TAKE OWNERSHIP` for a runtime principal that is not a database owner — see [`sql/audit-immutability.sql`](sql/audit-immutability.sql) | Raw SQL (`ExecuteSql`), other tools and applications, a compromised application, a query window |
 
 Only the fourth is real security; the first three stop accidents. The EF layer cannot see raw SQL or
 anything that does not go through an audited `DbContext`, so **apply the database grants in
-production** — they are the only control for those paths. The script also documents the
+production** — they are the only control for those paths. They hold only for a runtime principal
+that is **not** `db_owner` (or `db_ddladmin`, or able to create and impersonate users): such a
+principal can `TRUNCATE` the table, which needs `ALTER` rather than `DELETE`, or impersonate a fresh
+`db_owner` user and delete everything. Run migrations under a separate login; the script refuses an
+unsafe runtime principal and verifies the result as that principal. The script also documents the
 stronger options — an `INSTEAD OF` trigger, SQL Server 2022 append-only ledger tables, a separate
 database — with the trade-off each carries. Ledger tables have to be chosen before the first
 migration, because a table cannot be converted afterwards.

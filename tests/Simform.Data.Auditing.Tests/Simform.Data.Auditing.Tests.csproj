@@ -20,8 +20,13 @@
     <!-- Real relational integration tier, alongside the SQLite unit-test tier above. See
          Integration/SqlServer/. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <!-- Real ASP.NET Core Identity / Data Protection entity types for the default masking rules. -->
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
     <!-- Pins the vulnerable transitive version from Microsoft.Data.SqlClient. See Directory.Packages.props. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
+    <!-- Pins the vulnerable transitive version from Microsoft.AspNetCore.DataProtection. -->
+    <PackageReference Include="System.Security.Cryptography.Xml" />
   </ItemGroup>
 
   <ItemGroup>

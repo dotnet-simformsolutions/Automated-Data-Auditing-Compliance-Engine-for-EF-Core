@@ -40,12 +40,27 @@ internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions>
 
         if (options.SensitivePropertyNames is null
             || options.NonSensitivePropertyNames is null
+            || options.SensitiveEntityProperties is null
             || options.IgnoredEntities is null
             || options.IgnoredProperties is null)
         {
             failures.Add(
                 $"{nameof(AuditOptions.SensitivePropertyNames)}, {nameof(AuditOptions.NonSensitivePropertyNames)}, "
+                + $"{nameof(AuditOptions.SensitiveEntityProperties)}, "
                 + $"{nameof(AuditOptions.IgnoredEntities)} and {nameof(AuditOptions.IgnoredProperties)} must not be null.");
+        }
+        else
+        {
+            foreach (var rule in options.SensitiveEntityProperties)
+            {
+                var separator = rule?.LastIndexOf('.') ?? -1;
+                if (separator <= 0 || separator == rule!.Length - 1)
+                {
+                    failures.Add(
+                        $"{nameof(AuditOptions.SensitiveEntityProperties)} entry '{rule}' must have the form "
+                        + "'TypeName.PropertyName'.");
+                }
+            }
         }
 
         CheckDefined(options.FailureMode, nameof(AuditOptions.FailureMode), failures);

@@ -119,6 +119,30 @@ public sealed class AuditOptions
     public IList<string> NonSensitivePropertyNames { get; set; } = [];
 
     /// <summary>
+    /// Properties masked because of the type that declares them rather than their name, written
+    /// <c>"TypeName.PropertyName"</c>. Pre-populated with
+    /// <see cref="AuditingDefaults.FrameworkSensitiveProperties"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>For secrets kept in generically named columns, which no name convention can catch:
+    /// ASP.NET Core Identity keeps authenticator keys and recovery codes in
+    /// <c>IdentityUserToken.Value</c>, and EF-persisted Data Protection keys live in
+    /// <c>DataProtectionKey.Xml</c>.</para>
+    /// <para><c>TypeName</c> is a full or short CLR type name, compared case-insensitively against
+    /// the declaring type <b>and its base types</b>, ignoring generic arity — so
+    /// <c>"Microsoft.AspNetCore.Identity.IdentityUserToken.Value"</c> also covers an
+    /// <c>ApplicationUserToken : IdentityUserToken&lt;Guid&gt;</c>. Matched by name, so this package
+    /// takes no dependency on the assemblies concerned. The rule follows
+    /// <see cref="SensitiveBehavior"/> and is not overridden by <see cref="NonSensitivePropertyNames"/>;
+    /// remove the entry to capture the value.</para>
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2227:Collection properties should be read only",
+        Justification = "Settable so configuration binding can replace the whole list.")]
+    public IList<string> SensitiveEntityProperties { get; set; } = [.. AuditingDefaults.FrameworkSensitiveProperties];
+
+    /// <summary>
     /// Entity types never audited, matched case-insensitively against the EF entity type name, the
     /// full CLR type name, or the short CLR type name.
     /// </summary>

@@ -148,7 +148,8 @@ Resolution order, first hit wins:
 1. The value `CorrelationIdMiddleware` already resolved for this request (`HttpContext.Items`).
 2. The inbound `X-Correlation-ID` header (name configurable), **validated** — length and character
    checked, because it is attacker-controlled and would otherwise flow unchecked into logs and into
-   an indexed database column.
+   an indexed database column. Skipped when `TrustInboundCorrelationHeader` is `false`: a
+   well-formed value is still caller-chosen and can reuse another request's id.
 3. `Activity.Current`'s W3C trace id, which is what makes an audit record pivotable into a
    distributed trace.
 4. `HttpContext.TraceIdentifier`.
@@ -272,6 +273,7 @@ builder.Services.AddDataAuditingForAspNetCore(
     {
         o.CorrelationHeader = "X-Correlation-ID";              // default; shown for clarity
         o.EchoCorrelationHeader = true;
+        o.TrustInboundCorrelationHeader = true;                 // default; false on an internet-facing edge
 
         // The claim name configuration the spec asks for. Defaults already handle "sub" (raw JWT)
         // and its NameIdentifier-mapped form; this is what changing it for a different identity

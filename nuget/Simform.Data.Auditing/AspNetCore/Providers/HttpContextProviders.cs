@@ -102,6 +102,7 @@ public sealed class HttpContextCorrelationIdProvider(
     internal static string Resolve(HttpContext? httpContext, AspNetCoreAuditOptions options)
     {
         if (httpContext is not null
+            && options.TrustInboundCorrelationHeader
             && httpContext.Request.Headers.TryGetValue(options.CorrelationHeader, out var header))
         {
             var candidate = header.ToString();

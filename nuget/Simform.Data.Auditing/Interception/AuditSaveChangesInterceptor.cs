@@ -203,9 +203,9 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         List<AuditEntry> records = [];
         try
         {
-            records = MaterializeRecords(context, buffer);
+            writeFailure = TryMaterializeRecords(context, buffer, records);
 
-            if (records.Count > 0)
+            if (writeFailure is null && records.Count > 0)
             {
                 try
                 {
@@ -289,9 +289,9 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         List<AuditEntry> records = [];
         try
         {
-            records = MaterializeRecords(context, buffer);
+            writeFailure = TryMaterializeRecords(context, buffer, records);
 
-            if (records.Count > 0)
+            if (writeFailure is null && records.Count > 0)
             {
                 try
                 {
@@ -488,8 +488,20 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
             Abandon(context, stale);
         }
 
-        if (!_options.Enabled || AuditSuppressionScope.IsSuppressed)
+        if (!_options.Enabled)
         {
+            return false;
+        }
+
+        if (AuditSuppressionScope.IsSuppressed)
+        {
+            // Suppression is a legitimate tool for imports and migrations, but a save that skipped
+            // auditing must leave a trace somewhere, or the escape hatch hides its own use.
+            if (context.ChangeTracker.HasChanges())
+            {
+                LogSaveSuppressed(_logger, context.GetType().Name);
+            }
+
             return false;
         }
 
@@ -850,9 +862,28 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
     // ---------------------------------------------------------------- materialize
 
-    private List<AuditEntry> MaterializeRecords(DbContext context, AuditCaptureBuffer buffer)
+    /// <summary>
+    /// Builds the records, reporting a failure instead of throwing it, so that a fault while
+    /// building a record follows the configured failure mode exactly as a fault while writing one
+    /// does. Fail-open must never lose the business write to an audit-side exception.
+    /// </summary>
+    /// <returns>The failure, or <see langword="null"/> when every record was built.</returns>
+    private Exception? TryMaterializeRecords(DbContext context, AuditCaptureBuffer buffer, List<AuditEntry> records)
     {
-        var records = new List<AuditEntry>(buffer.Entries.Count);
+        try
+        {
+            MaterializeRecords(context, buffer, records);
+            return null;
+        }
+        catch (Exception ex) when (ShouldHandle(ex))
+        {
+            return ex;
+        }
+    }
+
+    private void MaterializeRecords(DbContext context, AuditCaptureBuffer buffer, List<AuditEntry> records)
+    {
+        records.EnsureCapacity(buffer.Entries.Count);
 
         // Every bounded column is fitted to the length the model declares, so a legal business
         // value can never make the audit insert fail (and, fail-closed, take the change down too).
@@ -927,8 +958,6 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 SchemaVersion = AuditEntry.CurrentSchemaVersion,
             });
         }
-
-        return records;
     }
 
     // ---------------------------------------------------------------- failure handling
@@ -1078,4 +1107,11 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         Level = LogLevel.Warning,
         Message = "Rolling back the audited transaction failed. It is disposed regardless.")]
     private static partial void LogRollbackFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventId = 1106,
+        Level = LogLevel.Warning,
+        Message = "Auditing was suppressed by AuditSuppressionScope for a save on {ContextType}; its "
+            + "changes were not audited.")]
+    private static partial void LogSaveSuppressed(ILogger logger, string contextType);
 }

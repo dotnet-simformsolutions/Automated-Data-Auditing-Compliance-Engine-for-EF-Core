@@ -357,7 +357,7 @@ Three layers, because one is not enough:
 
 1. **Type level** — `AuditEntry` is `sealed` with `init`-only properties.
 2. **EF level** — an `AuditImmutabilityInterceptor` throws if any `AuditEntry` entry reaches `SaveChanges` in `Modified` or `Deleted` state. *As built (3.0.0):* `AuditSetBasedWriteGuard`, a query interceptor attached by `AddDataAuditing(sp)`, also refuses `ExecuteUpdate`/`ExecuteDelete` targeting `AuditEntry`. Raw SQL is out of its reach; only layer 3 covers that.
-3. **Database level** *(production)* — `DENY UPDATE, DELETE ON dbo.AuditRecords` to the application principal; writes go through an INSERT-only role. Optionally a SQL Server 2022+ **append-only ledger table**, which makes tampering cryptographically detectable.
+3. **Database level** *(production)* — `DENY UPDATE, DELETE ON dbo.AuditRecords` to the application principal; writes go through an INSERT-only role. *As built:* the shipped script also denies `ALTER` (which `TRUNCATE` needs) and refuses a runtime principal that is `db_owner` or can create and impersonate users, because no object-level deny constrains an owner. Optionally a SQL Server 2022+ **append-only ledger table**, which makes tampering cryptographically detectable.
 
 Layer 3 is the only one that stops a compromised application. Layers 1–2 stop accidents.
 

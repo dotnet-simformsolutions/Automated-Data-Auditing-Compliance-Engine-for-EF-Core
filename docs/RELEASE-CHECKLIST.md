@@ -90,9 +90,10 @@ Repository admin, before the repository is made public:
 The EF layer refuses tracked edits and `ExecuteUpdate`/`ExecuteDelete` against audit rows, but it
 cannot see raw SQL (`ExecuteSql`), other tools or other applications. Release notes and the adopting
 team's deployment runbook must state that applying
-[`sql/audit-immutability.sql`](sql/audit-immutability.sql) — `DENY UPDATE, DELETE` on the audit
+[`sql/audit-immutability.sql`](sql/audit-immutability.sql) — `DENY UPDATE, DELETE, ALTER` on the audit
 table for the application's principal — is a **required** production step, not an optional
-hardening.
+hardening, and that the application's runtime login must not be `db_owner`: migrations run under a
+separate login.
 
 ## 9. Publishing 3.0.0
 
