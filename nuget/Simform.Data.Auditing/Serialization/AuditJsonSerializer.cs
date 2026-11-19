@@ -288,6 +288,21 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
         }
     }
 
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : string.Concat(value.AsSpan(0, maxLength), "…[truncated]");
+    private static string Truncate(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        // Never cut between the halves of a surrogate pair: a lone high surrogate is not valid
+        // UTF-16 and would be stored as U+FFFD.
+        var cut = Math.Max(0, maxLength);
+        if (cut > 0 && char.IsHighSurrogate(value[cut - 1]))
+        {
+            cut--;
+        }
+
+        return string.Concat(value.AsSpan(0, cut), "…[truncated]");
+    }
 }

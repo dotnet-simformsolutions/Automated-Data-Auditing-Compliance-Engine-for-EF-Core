@@ -5,10 +5,11 @@
 --
 --   1. Type level    AuditEntry has init-only properties and no public setters.
 --   2. EF level      AuditImmutabilityInterceptor throws if an existing entry reaches SaveChanges
---                    in a Modified or Deleted state.
+--                    in a Modified or Deleted state, and AuditSetBasedWriteGuard refuses
+--                    ExecuteUpdate / ExecuteDelete against AuditEntry.
 --
--- Both stop accidents. Neither stops a compromised application, a developer with a query window,
--- or an ad-hoc UPDATE run against production. This script is the layer that does, and it is the
+-- Both stop accidents made through EF. Neither stops raw SQL (ExecuteSql), a compromised
+-- application, a developer with a query window, or an ad-hoc UPDATE run against production. This script is the layer that does, and it is the
 -- reason auditing is worth doing at all: a trail that the application can silently rewrite is not
 -- evidence of anything.
 --

@@ -102,10 +102,18 @@ unzip -p artifacts/Simform.Data.Auditing.3.0.0.nupkg Simform.Data.Auditing.nuspe
 ```
 
 ```xml
-<dependency id="Microsoft.EntityFrameworkCore" version="10.0.12" exclude="Build,Analyzers" />
+<dependency id="Microsoft.EntityFrameworkCore" version="[10.0.12, 11.0.0)" exclude="Build,Analyzers" />
 ...
 <frameworkReference name="Microsoft.AspNetCore.App" />
 ```
+
+The EF Core dependency is bounded above. `DbContextAuditSink` reaches EF's update entries through
+an internal API (`EF1001`) that may change in any major release, so `Directory.Packages.props`
+declares `Version="[$(EfCoreVersion), 11.0.0)"` and the nuspec says `[10.0.12, 11.0.0)`: a consumer
+on EF Core 11 gets a restore error rather than a runtime failure. `EfCoreVersion` defaults to
+`10.0.12` and can be overridden (`dotnet build -p:EfCoreVersion=10.0.14`); CI uses that to run the
+suite against the newest EF Core 10 patch as well. Raise the bound only after the suite passes on
+the new major version.
 
 One NuGet dependency, one framework reference. At `1.0.0` the core package listed five
 `PackageReference`s (`Microsoft.EntityFrameworkCore` plus four `Microsoft.Extensions.*`
@@ -147,13 +155,20 @@ dotnet test -c Release --no-build
 ```
 
 ```
-Passed!  - Failed: 0, Passed: 143, Skipped: 0, Total: 143
+Passed!  - Failed: 0, Passed: 186, Skipped: 0, Total: 186
 ```
 
-143 tests: 130 on SQLite in-memory (the provider-independence enforcement mechanism — see
+186 tests: 173 on SQLite in-memory (the provider-independence enforcement mechanism — see
 [`ARCHITECTURE.md`](ARCHITECTURE.md)) plus 13 integration tests re-run against real SQL Server,
-which skip cleanly rather than fail if no server is reachable (see
-[`IMPLEMENTATION-NOTES.md` §7](IMPLEMENTATION-NOTES.md)).
+which skip cleanly rather than fail if no server is reachable (173 passed, 13 skipped; see
+[`IMPLEMENTATION-NOTES.md` §7](IMPLEMENTATION-NOTES.md)). `SIMFORM_AUDITING_TEST_SQLSERVER` selects
+the server: an instance name for Windows authentication (default `(localdb)\MSSQLLocalDB`), or a
+full connection string without a database name for SQL authentication.
+
+In GitHub Actions, [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs this on every
+push to `main` and every pull request against a throwaway SQL Server 2022 container (per-run
+generated, masked `sa` password; no repository secret), for both the pinned and the newest EF Core
+10.0.x, after a vulnerable-package check — and fails if any test was skipped.
 
 ### Pack
 

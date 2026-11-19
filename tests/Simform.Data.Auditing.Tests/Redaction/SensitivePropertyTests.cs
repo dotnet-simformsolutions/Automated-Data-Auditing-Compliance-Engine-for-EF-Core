@@ -35,10 +35,12 @@ public sealed class SensitivePropertyTests
     }
 
     [Fact]
-    public async Task A_default_name_can_be_unmasked_by_removing_it()
+    public async Task A_name_the_convention_catches_can_be_unmasked_with_the_allow_list()
     {
+        // Removing "RefreshToken" from the list is not enough on its own any more: the word "Token"
+        // still matches. The allow-list is the explicit, exact-name way out.
         await using var host = await AuditingTestHost.CreateAsync(
-            options => options.SensitivePropertyNames.Remove("RefreshToken"));
+            options => options.NonSensitivePropertyNames.Add("RefreshToken"));
 
         await host.InScopeAsync(async db =>
         {

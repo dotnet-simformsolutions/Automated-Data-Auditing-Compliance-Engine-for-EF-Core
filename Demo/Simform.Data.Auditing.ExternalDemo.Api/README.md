@@ -74,8 +74,10 @@ builder.Services.AddDbContext<HrDbContext>((sp, options) => options
 ## Simulating different users
 
 [`DevelopmentCurrentUserProvider`](Providers/DevelopmentCurrentUserProvider.cs) reads the acting user
-from a request header — clearly documented as development/test tooling, not something a production
-deployment should register. Send:
+from a request header. It is development/test tooling, so `Program.cs` registers it only when
+`ASPNETCORE_ENVIRONMENT=Development`; in any other environment the header is ignored. The
+`/api/audits` endpoints are likewise Development-only (they return 404 elsewhere), because the trail
+holds personal data and this demo has no authentication. Send:
 
 ```
 X-Dev-User: alice@example.com

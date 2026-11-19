@@ -11,7 +11,13 @@ permissions:
   id-token: write # required for NuGet Trusted Publishing (OIDC) — see docs/PUBLISHING.md
 
 jobs:
-  build-test-pack-publish:
+  # The full suite, SQL Server tier included, against both the pinned and the newest EF Core 10.
+  # Nothing is published unless it passes.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build-pack-publish:
+    needs: ci
     runs-on: ubuntu-latest
     # Must match the "Environment" field on the nuget.org trusted publishing policy exactly — a
     # missing environment fails the token exchange with "Environment mismatch: expected 'staging',
@@ -32,10 +38,10 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "10.0.x"
 
@@ -48,13 +54,6 @@ jobs:
         # never embed this runner's local build paths.
         run: dotnet build -c Release --no-restore
 
-      - name: Test
-        # Runs both tiers. The 13 SQL Server integration tests skip themselves cleanly (with a
-        # stated reason, not a failure) since this runner has no SQL Server instance — see
-        # SqlServerFactAttribute / SqlServerAvailability in the test project. Only the 130 SQLite
-        # in-memory tests actually execute here.
-        run: dotnet test -c Release --no-build
-
       - name: Pack
         run: dotnet pack -c Release --no-build -o artifacts
 
@@ -65,7 +64,7 @@ jobs:
       # Repository: Automated-Data-Auditing-Compliance-Engine-for-EF-Core, Workflow File: publish.yml,
       # Environment: staging).
       - name: NuGet login (OIDC -> temporary API key)
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: login
         with:
           user: ${{ vars.NUGET_USER }}

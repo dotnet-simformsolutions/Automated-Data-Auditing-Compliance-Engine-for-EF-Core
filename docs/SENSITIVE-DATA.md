@@ -11,8 +11,10 @@ what an audit snapshot should be allowed to contain in the first place.
 `AuditOptions.SensitivePropertyNames` — the list of property names treated as sensitive — **starts
 pre-populated** with `AuditingDefaults.CommonSensitivePropertyNames`: `Password`, `PasswordHash`,
 `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ClientSecret`, `ApiKey`,
-`PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`. With zero
-configuration, a property with one of those names is masked wherever it appears.
+`PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`, `Passphrase`,
+`ConnectionString`. With zero configuration, a property whose name contains one of those as a whole
+word or run of words is masked wherever it appears — `UserPassword`, `ResetToken` and
+`client_secret` included (matching rules in §2).
 
 This is a deliberate, load-bearing decision (made in 3.0.0 — earlier versions defaulted to an empty
 list, see [`IMPLEMENTATION-NOTES.md`](IMPLEMENTATION-NOTES.md) §5 and §16):
@@ -71,10 +73,17 @@ services.AddDataAuditing(options =>
     options.SensitivePropertyNames.Add("NationalId");
     options.SensitivePropertyNames.Add("BankAccountNumber");
 
-    // A default name that is not sensitive in your domain can be unmasked individually:
+    // A property the word match catches but that holds nothing secret is exempted by exact name:
+    options.NonSensitivePropertyNames.Add("TokenCount");
+
+    // A default *word* that is not sensitive in your domain can be removed from the list:
     options.SensitivePropertyNames.Remove("Secret");
 });
 ```
+
+Removing an entry only stops that word from matching; it does not unmask a property another entry
+still matches. Removing `"RefreshToken"` leaves `RefreshToken` masked, because `"Token"` still
+matches it — `NonSensitivePropertyNames.Add("RefreshToken")` is the way to unmask that one property.
 
 To take full control instead, `Clear()` the list, or assign a new one — assignment replaces the
 defaults, and `UseCommonSensitivePropertyNames()` puts them back:
@@ -102,10 +111,20 @@ defaults rather than replacing them:
 services.AddDataAuditing(configuration.GetSection("Auditing"));
 ```
 
-Matching is case-insensitive and applies across every audited entity — set once, it protects a
-property of that name wherever it appears, which is useful for the credential shapes above precisely
-because they tend to recur across many entities (`UserAccount.PasswordHash`,
-`ServiceCredential.PasswordHash`, and so on) without needing an attribute on each one.
+Matching is **by word**, case-insensitive, and applies across every audited entity. A property
+name is split into words at case changes (`ApiKey` → api, key; `APIKey` → api, key), letter/digit
+boundaries and the separators `_`, `-` and `.`; it is sensitive when some run of consecutive words,
+joined, equals a configured entry with its separators removed. So `Password` masks `UserPassword`
+and `password_hash`, `Token` masks `ResetToken`, `ApiKey` masks `StripeApiKey` and `APIKey`, and
+`Secret` masks `client_secret` — while `Lessons` does not match `Ssn`, because whole words are
+compared, not substrings. Set once, an entry protects every property containing that word, which
+is useful for the credential shapes above precisely because they recur across many entities under
+slightly different names.
+
+Word matching over-masks some names (`TokenCount`, `PasswordChangedAt`). That is the safe
+direction for an append-only table; `NonSensitivePropertyNames` exempts such names by **exact**
+name (case-insensitive, empty by default). It overrides only the name convention: a property marked
+`[AuditMasked]` or `IsAuditMasked()` stays masked regardless.
 
 **b. Full omission by name**, for properties that should never be part of an audit snapshot at all
 — not masked, simply absent:
@@ -132,7 +151,8 @@ configuration when you do not, or when the list needs to change per deployment w
 1. Model configuration (`IsAuditIgnored()` / `IsAuditMasked()`) — the most specific, and the only
    route that reaches shadow properties.
 2. Attributes (`[AuditIgnore]` / `[AuditMasked]`).
-3. `SensitivePropertyNames` — the defaults plus whatever you added, minus whatever you removed.
+3. `SensitivePropertyNames`, matched by word — the defaults plus whatever you added, minus whatever
+   you removed, except names listed in `NonSensitivePropertyNames`.
 4. In `AuditCaptureMode.OptIn`, anything not explicitly marked `[Audited]` is omitted regardless of
    the above.
 
@@ -182,7 +202,10 @@ something (an internal feature-flag override on a specific account, say).
 redaction pipeline, because an audit record whose key is `"***"` cannot say which row it describes —
 the entire point of the record is defeated. If a key property is also configured as sensitive, its
 snapshot value is masked (consistent with everything else) but the real value still appears, in
-clear text, in `EntityId`. **Do not use a genuine secret as a primary key** if that value must never
+clear text, in `EntityId` — and, when the key is too long for that column, in full in
+`MetadataJson` as `fullEntityId` (see [PERSISTENCE.md §3](PERSISTENCE.md#values-longer-than-their-column)).
+The same applies to identity values: an over-long `UserName` claim is kept in full as
+`fullUserName`. **Do not use a genuine secret as a primary key** if that value must never
 appear anywhere in the audit trail; use a separate surrogate key instead.
 (`SensitivePropertyTests.A_primary_key_configured_as_sensitive_is_masked_in_the_snapshot_but_not_in_EntityId`
 pins this down.)
@@ -270,7 +293,8 @@ checking specifically if your log sink is less trusted than your database.
 | You want to | Do this |
 |---|---|
 | Protect the common credential/token shapes | Nothing — masked by default. After `Clear()` or assigning a new list, `options.UseCommonSensitivePropertyNames();` |
-| Unmask a default name that is not sensitive in your domain | `options.SensitivePropertyNames.Remove("Secret")` |
+| Unmask one property the word match over-masks | `options.NonSensitivePropertyNames.Add("TokenCount")` (exact name) |
+| Stop a default word matching anywhere in your domain | `options.SensitivePropertyNames.Remove("Secret")` — another entry may still match (`Token` covers `RefreshToken`) |
 | Protect a domain-specific field, everywhere it appears | `options.SensitivePropertyNames.Add("YourFieldName")` |
 | Protect one field on one type you own | `[AuditMasked]` on the property |
 | Protect one field on a type you do not own, or without touching the entity | `options.IgnoredProperties.Add("TypeName.FieldName")` or `builder.Property(e => e.Field).IsAuditMasked()` in `OnModelCreating` |

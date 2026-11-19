@@ -114,6 +114,7 @@ public interface IAuditSink
 public interface IAuditFailureHandler          // only consulted in FailOpen mode
 {
     ValueTask OnAuditFailedAsync(IReadOnlyList<AuditEntry> records, Exception error, CancellationToken ct);
+    void OnAuditFailed(IReadOnlyList<AuditEntry> records, Exception error);   // sync SaveChanges; default runs the async one on the thread pool
 }
 
 public interface IAuditMetadataEnricher        // optional, additive metadata
@@ -199,7 +200,8 @@ public sealed class AuditOptions
     public OwnedEntityHandling OwnedEntities { get; set; } = OwnedEntityHandling.NestInOwner;
     public int MaxValueLength { get; set; } = 8 * 1024;    // per-property truncation guard
     public IList<string> SensitivePropertyNames { get; set; }      // masked by default — see Q9
-        = [.. AuditingDefaults.CommonSensitivePropertyNames];     // Password, PasswordHash, Token, ApiKey, Ssn, ...
+        = [.. AuditingDefaults.CommonSensitivePropertyNames];     // Password, PasswordHash, Token, ApiKey, Ssn, ... (matched by word)
+    public IList<string> NonSensitivePropertyNames { get; set; } = [];   // exact-name exemptions, e.g. TokenCount
     public SensitiveValueBehavior SensitiveBehavior { get; set; } = SensitiveValueBehavior.Mask;
     public string? SourceName { get; set; }
 }
@@ -354,7 +356,7 @@ CREATE INDEX IX_AuditRecords_OccurredAt  ON dbo.AuditRecords (OccurredAtUtc);
 Three layers, because one is not enough:
 
 1. **Type level** — `AuditEntry` is `sealed` with `init`-only properties.
-2. **EF level** — an `AuditImmutabilityInterceptor` throws if any `AuditEntry` entry reaches `SaveChanges` in `Modified` or `Deleted` state.
+2. **EF level** — an `AuditImmutabilityInterceptor` throws if any `AuditEntry` entry reaches `SaveChanges` in `Modified` or `Deleted` state. *As built (3.0.0):* `AuditSetBasedWriteGuard`, a query interceptor attached by `AddDataAuditing(sp)`, also refuses `ExecuteUpdate`/`ExecuteDelete` targeting `AuditEntry`. Raw SQL is out of its reach; only layer 3 covers that.
 3. **Database level** *(production)* — `DENY UPDATE, DELETE ON dbo.AuditRecords` to the application principal; writes go through an INSERT-only role. Optionally a SQL Server 2022+ **append-only ledger table**, which makes tampering cryptographically detectable.
 
 Layer 3 is the only one that stops a compromised application. Layers 1–2 stop accidents.
@@ -511,7 +513,7 @@ Four layers, resolved in this precedence order — first match wins:
 
 1. **Model configuration** (authoritative): `modelBuilder.Entity<User>().Property(u => u.PasswordHash).IsAuditIgnored()`, stored as an EF model annotation. Prefer this mechanism: it works for shadow properties, needs no attributes on domain types, and lives with the rest of the mapping.
 2. **Attributes**: `[AuditIgnore]` and `[AuditMasked]`, on a property or a whole type. Convenient for teams that keep configuration on the entity.
-3. **Name convention** (on by default): case-insensitive match against `SensitivePropertyNames`, which **starts pre-populated** with `AuditingDefaults.CommonSensitivePropertyNames` (`Password`, `PasswordHash`, `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ClientSecret`, `ApiKey`, `PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`). The reason is that audit rows are immutable: a credential written into one cannot be taken back out. Over-masking is visible and fixable; under-masking is neither. An application opts out per name (`o.SensitivePropertyNames.Remove("Secret")`) or takes full control with `Clear()`; assigning a new list replaces the defaults, `o.UseCommonSensitivePropertyNames()` re-adds them, and configuration binding adds to them. A name list is still a guess — domain-specific names (`NationalId`, `Salary`, ...) must be added by the application.
+3. **Name convention** (on by default): case-insensitive, **word-based** match against `SensitivePropertyNames`, which **starts pre-populated** with `AuditingDefaults.CommonSensitivePropertyNames` (`Password`, `PasswordHash`, `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`, `ClientSecret`, `ApiKey`, `PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`, `Cvv`, `Passphrase`, `ConnectionString`). Names split into words at case changes, letter/digit boundaries and `_ - .`; a property is sensitive when consecutive words, joined, equal an entry with separators removed — so `Password` masks `UserPassword` and `password_hash`, `Token` masks `ResetToken`, `ApiKey` masks `APIKey`, while `Lessons` does not match `Ssn`. The reason is that audit rows are immutable: a credential written into one cannot be taken back out. Over-masking is visible and fixable; under-masking is neither. An application exempts an over-masked property by exact name (`o.NonSensitivePropertyNames.Add("TokenCount")` — this does not override `[AuditMasked]`/`IsAuditMasked()`), removes a word it does not consider sensitive (`o.SensitivePropertyNames.Remove("Secret")`, which does not unmask a name another entry still matches), or takes full control with `Clear()`; assigning a new list replaces the defaults, `o.UseCommonSensitivePropertyNames()` re-adds them, and configuration binding adds to them. A name list is still a guess — domain-specific names (`NationalId`, `Salary`, ...) must be added by the application.
 4. **Custom policy hook**: `Func<IProperty, SensitivityDecision>` for anything else, e.g. driven by a data-classification annotation.
 
 Default behaviour is **mask, not omit** — emit `"***"`. Omitting makes "the password changed" indistinguishable from "the password did not change", which is precisely the event a security audit needs to see. `SensitiveValueBehavior.Omit` is available where even the existence of the field is sensitive.
@@ -550,7 +552,7 @@ Under strategy C, if the caller already has an explicit transaction (`Database.B
 
 Two constraints that must be documented, not discovered:
 
-- **Execution strategies.** With SQL Server's retrying execution strategy, a manually-opened transaction throws unless the whole unit of work is wrapped in `strategy.ExecuteAsync(...)`. The package detects a retrying strategy and either wraps or throws a clear, actionable exception — never a confusing one from deep inside EF.
+- **Execution strategies.** With SQL Server's retrying execution strategy, a manually-opened transaction throws unless the whole unit of work is wrapped in `strategy.ExecuteAsync(...)`. The package detects a retrying strategy and either wraps or throws a clear, actionable exception — never a confusing one from deep inside EF. *As built (3.0.0):* a plain `SaveChanges` throws `AuditingConfigurationException` pointing at `SaveChangesAuditedAsync()` / `SaveChangesAudited()`, which run the save inside the strategy with a transaction and accept changes only after commit, so a retry re-saves and re-audits exactly once. `AuditedBulkOperations` is not wrapped: it needs a non-retrying strategy or a caller-opened transaction inside the strategy.
 - **Non-transactional providers.** `Database.BeginTransactionAsync()` is not universally supported. It sits behind `IAuditTransactionStrategy`, so in-memory and non-relational providers degrade to non-atomic writes with a startup warning rather than a runtime crash.
 
 ### Q12. What happens if audit record creation fails?
@@ -640,7 +642,7 @@ Provider independence here is an *architectural* property, enforced by the refer
 - Everything goes through provider-neutral metadata: `IEntityType`, `IProperty`, `IKey`, `EntityEntry`, `PropertyEntry`.
 - The `AuditEntry` mapping uses only neutral configuration. The genuinely provider-flavoured parts — JSON column type, table/schema name, index shape — are `AuditOptions.Storage` settings, with an `IAuditModelCustomizer` escape hatch for anything else.
 - Transactions sit behind `IAuditTransactionStrategy`, so a provider without transaction support degrades with a warning instead of throwing.
-- **Tests run on SQLite in-memory.** That is the enforcement mechanism: if SQL Server coupling ever creeps into the core, the test suite fails. The demo runs on SQL Server LocalDB, so both paths are exercised on every build.
+- **Tests run on SQLite in-memory.** That is the enforcement mechanism: if SQL Server coupling ever creeps into the core, the test suite fails. CI (`.github/workflows/ci.yml`) also runs the 13-test SQL Server tier against a SQL Server container on every push and pull request and fails if any test is skipped, so both paths are exercised on every change.
 
 SQL Server 2025's native `json` column type and PostgreSQL's `jsonb` then become a one-line option change, not a fork.
 
@@ -655,7 +657,7 @@ SQL Server 2025's native `json` column type and PostgreSQL's `jsonb` then become
 | 3 | Store-generated keys unknown pre-save | `EntityId = 0` on every insert | Two-phase capture → finalize |
 | 4 | Detached entity marked `Modified` without being loaded | `OldValues == NewValues` — the audit record lies | Document load-then-modify; opt-in `GetDatabaseValuesAsync`; flag untrustworthy originals in metadata |
 | 5 | Interceptor registered as singleton, captures scoped user provider | **Every audit row attributed to the wrong user** | Scoped registration via the `(sp, options)` overload; startup guard that detects the misconfiguration |
-| 6 | Retrying execution strategy + manual transaction | Runtime exception on the first transient failure | Detect the strategy; wrap, or throw a clear actionable error |
+| 6 | Retrying execution strategy + manual transaction | Runtime exception on the first transient failure | Detect the strategy and throw a clear actionable error; `SaveChangesAuditedAsync()` wraps the save in the strategy (3.0.0) |
 | 7 | Owned collections, table splitting | Phantom entities or missing changes | `OwnedEntityHandling.NestInOwner`; owned collections explicitly production scope |
 | 8 | TPH / TPT / TPC inheritance | Ambiguous `EntityType` | Store both `IEntityType.Name` and the concrete `ClrTypeName` |
 | 9 | Value converters | JSON shows the model value, not the column value | Documented as intentional; model values are what humans read audits for |
@@ -744,7 +746,7 @@ Packaging decisions already applied in `src/Directory.Build.props`:
 ## Open questions for review
 
 1. **Fail-closed as the default** — correct for compliance, but it means an audit-table outage takes the application down with it. Confirm this is the intended trade-off.
-2. **Transaction strategy C** — the interceptor opening a transaction the caller did not ask for is the right call for atomicity, but it is a real behavioural change for applications using a retrying execution strategy. Confirm, or default to caller-owned transactions with a startup warning.
+2. **Transaction strategy C** — the interceptor opening a transaction the caller did not ask for is the right call for atomicity, but it is a real behavioural change for applications using a retrying execution strategy. Confirm, or default to caller-owned transactions with a startup warning. *(3.0.0: kept strategy C; retrying-strategy contexts call `SaveChangesAuditedAsync()` instead of `SaveChangesAsync()`.)*
 3. **Audit storage location** — same database as the business data (atomic, simple), or a separate audit database (isolation, independent retention, but no cross-database atomicity without distributed transactions)?
 4. **Mask vs omit** for sensitive values — default is mask (`"***"`), so the *fact* of a password change stays auditable. Confirm.
 5. **Opt-out vs opt-in capture** — default is opt-out (audit everything, minus exclusions). High-sensitivity domains may want opt-in as the default instead.

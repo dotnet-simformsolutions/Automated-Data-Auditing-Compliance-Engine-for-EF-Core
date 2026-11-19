@@ -201,6 +201,137 @@ public sealed class FailureAndTransactionTests
     }
 
     [Fact]
+    public async Task Set_based_update_and_delete_of_audit_records_are_refused()
+    {
+        await using var host = await AuditingTestHost.CreateAsync();
+
+        await host.InScopeAsync(async db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = "x" });
+            await db.SaveChangesAsync();
+        });
+
+        await Should.ThrowAsync<AuditEntryImmutableException>(async () =>
+            await host.InScopeAsync(db => db.Set<AuditEntry>()
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.UserName, "tampered"))));
+
+        await Should.ThrowAsync<AuditEntryImmutableException>(async () =>
+            await host.InScopeAsync(db => db.Set<AuditEntry>().Where(a => a.UserId == "user-1").ExecuteDeleteAsync()));
+
+        // Refused queries are not cached: the second attempt is refused too.
+        await Should.ThrowAsync<AuditEntryImmutableException>(async () =>
+            await host.InScopeAsync(db => db.Set<AuditEntry>().ExecuteDeleteAsync()));
+
+        var records = await host.GetAuditEntriesAsync();
+        records.Count.ShouldBe(1);
+        records[0].UserName.ShouldBe("Test User");
+    }
+
+    [Fact]
+    public async Task Set_based_writes_to_business_tables_are_still_allowed()
+    {
+        await using var host = await AuditingTestHost.CreateAsync();
+
+        await host.InScopeAsync(async db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = "x" });
+            await db.SaveChangesAsync();
+        });
+
+        // Reading the audit table inside the predicate does not make the statement an audit write.
+        var deleted = await host.InScopeAsync(db => db.Gadgets
+            .Where(g => db.Set<AuditEntry>().Any(a => a.Action == AuditAction.Added))
+            .ExecuteDeleteAsync());
+
+        deleted.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Synchronous_fail_open_hands_the_records_to_the_handler()
+    {
+        var handler = new RecordingFailureHandler();
+
+        await using var host = await AuditingTestHost.CreateAsync(
+            configureAuditing: options => options.FailureMode = AuditFailureMode.FailOpen,
+            configureServices: services =>
+            {
+                services.AddScoped<IAuditSink, ThrowingSink>();
+                services.AddSingleton<IAuditFailureHandler>(handler);
+            });
+
+        await host.InScopeAsync(db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = "survives" });
+            db.SaveChanges();
+            return Task.CompletedTask;
+        });
+
+        (await host.InScopeAsync(db => db.Gadgets.CountAsync())).ShouldBe(1);
+        handler.Records.Count.ShouldBe(1);
+        handler.Records[0].Action.ShouldBe(AuditAction.Added);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task Synchronous_fail_open_does_not_deadlock_under_a_synchronization_context()
+    {
+        // A context that never runs posted work, like a blocked UI thread. A handler that awaits
+        // without ConfigureAwait(false) would wait for it forever if it were started on this thread.
+        var handler = new YieldingFailureHandler();
+
+        await using var host = await AuditingTestHost.CreateAsync(
+            configureAuditing: options => options.FailureMode = AuditFailureMode.FailOpen,
+            configureServices: services =>
+            {
+                services.AddScoped<IAuditSink, ThrowingSink>();
+                services.AddSingleton<IAuditFailureHandler>(handler);
+            });
+
+        await host.InScopeAsync(db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = "ui" });
+
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new BlockedSynchronizationContext());
+            try
+            {
+                db.SaveChanges();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            return Task.CompletedTask;
+        });
+
+        handler.Received.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_synchronous_handler_override_is_used_by_synchronous_saves()
+    {
+        var handler = new SynchronousFailureHandler();
+
+        await using var host = await AuditingTestHost.CreateAsync(
+            configureAuditing: options => options.FailureMode = AuditFailureMode.FailOpen,
+            configureServices: services =>
+            {
+                services.AddScoped<IAuditSink, ThrowingSink>();
+                services.AddSingleton<IAuditFailureHandler>(handler);
+            });
+
+        await host.InScopeAsync(db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = "sync" });
+            db.SaveChanges();
+            return Task.CompletedTask;
+        });
+
+        handler.SyncCalls.ShouldBe(1);
+        handler.AsyncCalls.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Suppression_scope_skips_auditing()
     {
         await using var host = await AuditingTestHost.CreateAsync();
@@ -306,6 +437,46 @@ public sealed class FailureAndTransactionTests
         {
             Records.AddRange(records);
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class YieldingFailureHandler : IAuditFailureHandler
+    {
+        public int Received { get; private set; }
+
+        public async ValueTask OnAuditFailedAsync(
+            IReadOnlyList<AuditEntry> records,
+            Exception failure,
+            CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            Received += records.Count;
+        }
+    }
+
+    private sealed class SynchronousFailureHandler : IAuditFailureHandler
+    {
+        public int SyncCalls { get; private set; }
+
+        public int AsyncCalls { get; private set; }
+
+        public ValueTask OnAuditFailedAsync(
+            IReadOnlyList<AuditEntry> records,
+            Exception failure,
+            CancellationToken cancellationToken)
+        {
+            AsyncCalls++;
+            return ValueTask.CompletedTask;
+        }
+
+        public void OnAuditFailed(IReadOnlyList<AuditEntry> records, Exception failure) => SyncCalls++;
+    }
+
+    /// <summary>Drops every posted continuation, so anything that resumes on it never resumes.</summary>
+    private sealed class BlockedSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
         }
     }
 

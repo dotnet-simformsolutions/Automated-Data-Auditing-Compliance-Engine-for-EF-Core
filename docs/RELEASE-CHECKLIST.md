@@ -31,7 +31,7 @@ comment on `PackageLicenseExpression` in `nuget/Directory.Build.props`.
 A new commit removes things from the current tree, not from history, and a public repository
 publishes its whole history. The existing commits still contain:
 
-- the two removed screenshots (`docs/images/*.png`), including real-looking `@gmail.com` addresses
+- the two removed screenshots (`docs/images/*.png`), including real-looking personal email addresses
   and third parties' NuGet usernames;
 - an internal machine name in connection strings;
 - personal GitHub and nuget.org account names, and local `C:\` paths.
@@ -75,15 +75,37 @@ The documentation no longer describes the project as a "POC". Confirm with leade
 supported, public Simform package is the intended message. That includes how issues and pull
 requests will be handled once the repository is public.
 
-## 7. Publishing 3.0.0
+## 7. Repository protection (blocker)
 
-`3.0.0` is a major version because common secret names are now masked by default, which changes what
-existing consumers' audit rows contain. Release notes should lead with that, then the fixes listed
-in `docs/IMPLEMENTATION-NOTES.md`.
+Repository admin, before the repository is made public:
+
+- [ ] In branch protection (or a ruleset) for `main`, make the CI checks
+      **"Build and test (EF Core pinned)"** and **"Build and test (EF Core latest)"** from
+      `.github/workflows/ci.yml` required, so nothing merges without the full suite — SQL Server tier
+      included — passing.
+- [ ] Enable GitHub **secret scanning** and **push protection** for the repository.
+
+## 8. Database grants (required in production)
+
+The EF layer refuses tracked edits and `ExecuteUpdate`/`ExecuteDelete` against audit rows, but it
+cannot see raw SQL (`ExecuteSql`), other tools or other applications. Release notes and the adopting
+team's deployment runbook must state that applying
+[`sql/audit-immutability.sql`](sql/audit-immutability.sql) — `DENY UPDATE, DELETE` on the audit
+table for the application's principal — is a **required** production step, not an optional
+hardening.
+
+## 9. Publishing 3.0.0
+
+`3.0.0` is a major version because common secret names are now masked by default — matched by word,
+so `UserPassword` or `ResetToken` are masked too — which changes what existing consumers' audit rows
+contain. Release notes should lead with that (and with `NonSensitivePropertyNames` for over-masked
+names), then the fixes listed in `docs/IMPLEMENTATION-NOTES.md`, including the startup options
+validation and `SaveChangesAuditedAsync` for retrying execution strategies.
 
 Before running the workflow:
 
-- [ ] `dotnet test` passes with the SQL Server tier running, not skipped (LocalDB, or
-      `SIMFORM_AUDITING_TEST_SQLSERVER` set).
+- [ ] CI is green on `main` for both EF Core matrix legs (`publish.yml` re-runs it and publishes only
+      if it passes). Locally, `dotnet test` passes with the SQL Server tier running, not skipped
+      (LocalDB, or `SIMFORM_AUDITING_TEST_SQLSERVER` set).
 - [ ] `dotnet pack -c Release -o artifacts`, then restore and run `Demo/` against the packed `3.0.0`.
-- [ ] Items 1–4 above are done.
+- [ ] Items 1–4 and 7 above are done, and the release notes carry item 8's required production step.

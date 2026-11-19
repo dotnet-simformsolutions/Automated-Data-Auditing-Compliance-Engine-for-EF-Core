@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Simform.Data.Auditing;
 using Simform.Data.Auditing.AspNetCore;
 
@@ -80,7 +81,9 @@ public static class AspNetCoreAuditingServiceCollectionExtensions
         IAuditingBuilder builder,
         Action<AspNetCoreAuditOptions>? configureAspNetCore)
     {
-        var options = services.AddOptions<AspNetCoreAuditOptions>();
+        var options = services.AddOptions<AspNetCoreAuditOptions>().ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<AspNetCoreAuditOptions>, AspNetCoreAuditOptionsValidator>());
         if (configureAspNetCore is not null)
         {
             options.Configure(configureAspNetCore);

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Options;
+using Simform.Data.Auditing.Internal;
 
 namespace Simform.Data.Auditing;
 
@@ -32,7 +33,7 @@ public sealed class DefaultSensitivePropertyPolicy(IOptions<AuditOptions> option
     /// <list type="number">
     /// <item><description>Model annotations set by <c>IsAuditIgnored()</c> / <c>IsAuditMasked()</c>.</description></item>
     /// <item><description><see cref="AuditIgnoreAttribute"/> and <see cref="AuditMaskedAttribute"/>.</description></item>
-    /// <item><description>The configured sensitive-name convention.</description></item>
+    /// <item><description>The configured sensitive-name convention, matched by word (see <see cref="AuditOptions.SensitivePropertyNames"/>).</description></item>
     /// <item><description>In opt-in mode, anything not marked <see cref="AuditedAttribute"/> is omitted.</description></item>
     /// </list>
     /// </remarks>
@@ -91,19 +92,7 @@ public sealed class DefaultSensitivePropertyPolicy(IOptions<AuditOptions> option
             ? AuditPropertyBehavior.Omit
             : AuditPropertyBehavior.Mask;
 
-    private bool IsSensitiveByName(string name)
-    {
-        // Ordinal-ignore-case: property names are identifiers, so culture rules must not apply.
-        for (var i = 0; i < _options.SensitivePropertyNames.Count; i++)
-        {
-            if (string.Equals(_options.SensitivePropertyNames[i], name, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private bool IsSensitiveByName(string name) => SensitiveNameMatcher.IsSensitive(name, _options);
 }
 
 /// <summary>

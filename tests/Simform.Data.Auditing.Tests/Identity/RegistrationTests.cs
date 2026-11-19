@@ -43,7 +43,7 @@ public sealed class RegistrationTests
 
         scope.ServiceProvider.GetRequiredService<ICurrentUserProvider>().ShouldBeOfType<HttpContextCurrentUserProvider>();
         options.Options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()!
-            .Interceptors!.Count().ShouldBe(2);
+            .Interceptors!.Count().ShouldBe(3);
     }
 
     [Fact]

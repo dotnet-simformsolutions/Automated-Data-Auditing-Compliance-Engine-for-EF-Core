@@ -199,18 +199,7 @@ public sealed partial class AuditPlanCache(
         return plans;
     }
 
-    private bool IsSensitiveName(string name)
-    {
-        for (var i = 0; i < _options.SensitivePropertyNames.Count; i++)
-        {
-            if (string.Equals(_options.SensitivePropertyNames[i], name, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private bool IsSensitiveName(string name) => SensitiveNameMatcher.IsSensitive(name, _options);
 
     private static bool MatchesEntityType(string candidate, ITypeBase structuralType) =>
         string.Equals(candidate, structuralType.Name, StringComparison.OrdinalIgnoreCase)

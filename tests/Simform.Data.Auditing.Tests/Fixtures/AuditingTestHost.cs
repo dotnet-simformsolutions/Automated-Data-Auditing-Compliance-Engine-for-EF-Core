@@ -90,6 +90,13 @@ internal sealed class AuditingTestHost : IAsyncDisposable
     }
 
     /// <summary>Runs work in a fresh scope with access to the scope's services.</summary>
+    public async Task<T> InScopeAsync<T>(Func<TestDbContext, IServiceProvider, Task<T>> work)
+    {
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TestDbContext>();
+        return await work(db, scope.ServiceProvider);
+    }
+
     public async Task InScopeAsync(Func<TestDbContext, IServiceProvider, Task> work)
     {
         using var scope = _services.CreateScope();

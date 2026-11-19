@@ -95,9 +95,10 @@ public sealed partial class DefaultAuditTransactionStrategy(ILogger<DefaultAudit
     private const string RetryStrategyMessage =
         "Auditing needs to open a transaction so that audit records are written atomically with the "
         + "change they describe, but this DbContext uses a retrying execution strategy, which does "
-        + "not allow manually-opened transactions. Wrap the unit of work in "
-        + "context.Database.CreateExecutionStrategy().ExecuteAsync(...) and begin the transaction "
-        + "yourself, or disable EnableRetryOnFailure for this context.";
+        + "not allow manually-opened transactions. Call context.SaveChangesAuditedAsync() (or "
+        + "SaveChangesAudited()) instead of SaveChanges, which runs the save inside the strategy; or "
+        + "wrap the unit of work in context.Database.CreateExecutionStrategy().ExecuteAsync(...) and "
+        + "begin the transaction yourself.";
 
     [LoggerMessage(
         EventId = 1010,

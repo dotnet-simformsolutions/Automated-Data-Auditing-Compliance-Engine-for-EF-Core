@@ -33,7 +33,8 @@ One table, `dbo.AuditEntries`, mapped from `AuditEntry` by
 
 The JSON columns are deliberately unbounded. A snapshot of a wide entity has no sensible fixed
 length, and `AuditOptions.MaxValueLength` already caps each individual *value*, so one oversized blob
-cannot make the audit table outgrow the data it audits.
+cannot make the audit table outgrow the data it audits. Truncation never splits a UTF-16 surrogate
+pair, so a cut value is still valid text.
 
 ### Extensibility without forking
 
@@ -100,6 +101,28 @@ unambiguous. `EntityKeyJson` carries the typed form for machine consumption.
 indexed and joined against, so it must render identically every time regardless of how snapshots are
 styled.
 
+### Values longer than their column
+
+A key is legal in the business table long before it is too long for `EntityId`: EF maps a string
+key to `nvarchar(450)` on SQL Server, and a composite key's `Name=Value|Name=Value` form is longer
+than its parts. The same holds for identity values — a name claim, a tenant id, a correlation header.
+An insert that overflows a column fails, and fail-closed, that failure rolls the business write back
+with it: the entity simply could not be saved.
+
+So every bounded column is **fitted** before the insert, to the maximum length the model declares
+(the defaults in §1, or whatever `ApplyAuditingConfiguration(configure: ...)` sets — the limits are
+read from the model, so an override is honoured automatically):
+
+| Column | Over-long value is stored as | Full value kept in `MetadataJson` as |
+|---|---|---|
+| `EntityId`, `EntityType`, `ClrTypeName`, `UserId`, `UserName`, `TenantId`, `CorrelationId`, `TraceId`, `Source` | the first *n* − 66 characters, then `#~`, then the 64-hex-digit SHA-256 of the whole value | `full{Column}` — `fullEntityId`, `fullUserName`, … |
+| `EntityKeyJson` | `NULL` (it may be mapped to a native JSON type, which a hashed prefix would not satisfy) | `fullEntityKeyJson` |
+
+The fitted form is deterministic — the same key always maps to the same stored `EntityId` — so an
+entity's history stays together, a long correlation id still groups its request, and the lookup
+helpers (`ForEntity<T>(db, key)`) apply the same rule to find it. A surrogate pair is never split.
+Values that fit are stored exactly as before and add nothing to the metadata.
+
 ---
 
 ## 4. How entries are persisted
@@ -150,8 +173,9 @@ second connection, no distributed transaction, and no dependency on relational A
 - Audit rows are not left tracked. A row left `Added` after a failure would otherwise be inserted by
   the application's next `SaveChanges`, recording a change that never happened.
 
-Reaching the update entry behind an `EntityEntry` uses an EF Core internal API (`EF1001`), so the sink
-is pinned to EF Core 10 and must be re-verified on each EF major version.
+Reaching the update entry behind an `EntityEntry` uses an EF Core internal API (`EF1001`), so the
+package's EF Core dependency is bounded to `[10.0.12, 11.0.0)` and must be re-verified on each EF
+major version; CI also runs the suite against the newest EF Core 10 patch.
 
 Replace it with `AddDataAuditing(...).WithSink<T>()` to write somewhere else — a separate audit
 database, a queue, a file. Note what that costs before doing it: a sink on a different connection
@@ -211,9 +235,23 @@ may suppress the exception and let the save continue. Rollbacks on failure paths
 ### Two constraints worth knowing before you hit them
 
 **Retrying execution strategies.** With SQL Server's `EnableRetryOnFailure`, a manually-opened
-transaction is rejected unless the whole unit of work is wrapped. The package detects this up front
-and throws `AuditingConfigurationException` with the fix in the message, rather than letting a
-confusing error surface from inside EF on the first transient failure:
+transaction is rejected unless the whole unit of work is wrapped. A plain `SaveChanges` on such a
+context is detected up front and throws `AuditingConfigurationException` with the fix in the message,
+rather than letting a confusing error surface from inside EF on the first transient failure.
+
+The fix for the common case is `SaveChangesAuditedAsync()` / `SaveChangesAudited()` (namespace
+`Microsoft.EntityFrameworkCore`):
+
+```csharp
+await db.SaveChangesAuditedAsync(cancellationToken: ct);
+```
+
+It runs inside the execution strategy with a transaction, calling
+`SaveChanges(acceptAllChangesOnSuccess: false)` and `AcceptAllChanges()` only after the commit, so a
+retried attempt saves — and audits — the same changes again, exactly once. When the strategy does
+not retry, or a transaction is already open, it is a plain `SaveChanges`.
+
+For a unit of work spanning several saves, wrap it yourself:
 
 ```csharp
 var strategy = db.Database.CreateExecutionStrategy();
@@ -227,14 +265,28 @@ await strategy.ExecuteAsync(async () =>
 ```
 
 **Set-based operations.** `ExecuteUpdate`, `ExecuteDelete` and raw SQL never reach `SaveChanges`, so
-no interceptor sees them. Use `AuditedBulkOperations`, which wraps the read, the operation and the
-audit write in one transaction. The DML is restricted to exactly the primary keys that were read
-(ANDed with your predicate, in chunks), and if the affected count differs from the audited count it
-throws `AuditConcurrencyException` and nothing is kept — rolled back if the package owns the
-transaction; roll back yourself otherwise. A caller's transaction is used as found, so for strict
-protection against stale old values run it inside your own `RepeatableRead`/`Serializable`
-transaction. A targeted row tracked with unsaved edits is refused (`InvalidOperationException`);
-rows tracked without changes are reloaded before capture.
+the auditing interceptor never sees them. Use `AuditedBulkOperations`, which wraps the read, the operation and the
+audit write in one transaction. It reads the affected keys, then works in chunks of up to 500 rows
+(fewer for wide rows): load the chunk's old values, write, re-read new values for an update, write
+the chunk's audit records, release the rows — so memory is bounded by the chunk, not the operation.
+
+Each write statement (50 rows) is restricted to the keys that were read, ANDed with your predicate,
+**and** to the values that were read for each row — the concurrency tokens if the entity has any,
+otherwise every audited scalar column. Matching on values is what makes the old values exact
+without relying on isolation level: a row another transaction removed *or changed* since it was
+read no longer matches, the affected count differs from the audited count, and
+`AuditConcurrencyException` is thrown with nothing kept — rolled back if the package owns the
+transaction; roll back yourself otherwise. A record can therefore never describe a value the row did
+not hold, nor attribute another session's change to this caller. Changes confined to an owned or
+complex part of the row are covered when the entity has a concurrency token; a `rowversion` column
+is the simplest way to cover everything. `AuditOptions.BulkOperationMaxRows` caps how many rows one
+call may affect (checked after the keys are read, before anything is written).
+
+A targeted row tracked with unsaved edits is refused (`InvalidOperationException`); rows tracked
+without changes are reloaded before capture and stay tracked, current, afterwards.
+`AuditedBulkOperations` is not wrapped by `SaveChangesAuditedAsync`: on a retrying strategy, call it
+inside `strategy.ExecuteAsync(...)` with a transaction you open, or it throws
+`AuditingConfigurationException`.
 
 ---
 
@@ -264,6 +316,11 @@ If the **commit itself** throws — not just the audit write — the records are
 `IAuditFailureHandler` too, because the commit outcome may be unknown (a dropped connection, say), and
 the commit exception is then rethrown. Before 3.0.0 the handler was never called on that path.
 
+A synchronous `SaveChanges` calls the handler's `OnAuditFailed(records, failure)`. Its default
+implementation runs `OnAuditFailedAsync` on the thread pool and waits, so a handler that awaits
+without `ConfigureAwait(false)` cannot deadlock a caller with a `SynchronizationContext` (WPF,
+WinForms, classic ASP.NET). Override it when the handler has a genuinely synchronous path.
+
 `FailOpen` **requires** a registered `IAuditFailureHandler`; the pipeline refuses to start without
 one. Choosing to keep serving requests when the audit store is unavailable is a legitimate
 engineering trade-off. Choosing to lose the records quietly is not, so they must have somewhere to
@@ -281,11 +338,13 @@ Four layers, each stopping something the one before it does not.
 | Layer | Mechanism | Stops |
 |---|---|---|
 | Type | `AuditEntry` is sealed with init-only properties | Code that did not mean to |
-| EF | `AuditImmutabilityInterceptor` throws on a `Modified` or `Deleted` entry | A stray `Update`, a cascade delete, a cleanup script written against the model |
+| EF | `AuditImmutabilityInterceptor` throws on a `Modified` or `Deleted` entry, and on an `Added` one that application code created (the pipeline's own writes are marked; import tooling can opt in with `AuditSuppressionScope`); `AuditSetBasedWriteGuard` (a query interceptor, attached by `AddDataAuditing(sp)`) throws `AuditEntryImmutableException` for `ExecuteUpdate`/`ExecuteDelete` targeting `AuditEntry`, including a projection over a query that reads it | Tracked edits — a stray `Update`, a cascade delete — hand-made records that would pass for genuine ones, and set-based cleanup written against the model |
 | Schema | `ISJSON` check constraints on every JSON column | Malformed JSON, whatever wrote it |
-| Database | `DENY UPDATE, DELETE` — see [`sql/audit-immutability.sql`](sql/audit-immutability.sql) | A compromised application, and a query window |
+| Database | `DENY UPDATE, DELETE` — see [`sql/audit-immutability.sql`](sql/audit-immutability.sql) | Raw SQL (`ExecuteSql`), other tools and applications, a compromised application, a query window |
 
-Only the fourth is real security; the first three stop accidents. The script also documents the
+Only the fourth is real security; the first three stop accidents. The EF layer cannot see raw SQL or
+anything that does not go through an audited `DbContext`, so **apply the database grants in
+production** — they are the only control for those paths. The script also documents the
 stronger options — an `INSTEAD OF` trigger, SQL Server 2022 append-only ledger tables, a separate
 database — with the trade-off each carries. Ledger tables have to be chosen before the first
 migration, because a table cannot be converted afterwards.

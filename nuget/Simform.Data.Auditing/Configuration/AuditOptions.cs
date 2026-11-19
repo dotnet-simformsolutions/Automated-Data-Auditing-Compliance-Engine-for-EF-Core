@@ -47,24 +47,50 @@ public sealed class AuditOptions
     /// Maximum captured length of a single property value. Longer values are truncated with a
     /// marker, so one large blob cannot make the audit table outgrow the data it audits.
     /// </summary>
+    /// <remarks>
+    /// Must be at least <see cref="MinimumMaxValueLength"/>; smaller values are rejected when the
+    /// options are first resolved, instead of failing or emptying every audit record later.
+    /// </remarks>
     public int MaxValueLength { get; set; } = 8 * 1024;
 
+    /// <summary>The smallest accepted <see cref="MaxValueLength"/>.</summary>
+    public const int MinimumMaxValueLength = 16;
+
     /// <summary>
-    /// Property names treated as sensitive, matched case-insensitively. Pre-populated with
+    /// The most rows a single <see cref="AuditedBulkOperations"/> call may affect, or
+    /// <see langword="null"/> (the default) for no limit.
+    /// </summary>
+    /// <remarks>
+    /// Checked after the affected keys are read and before anything is written, so an oversized
+    /// operation fails with an <see cref="InvalidOperationException"/> and changes nothing. Memory is
+    /// bounded by the chunk size either way; this limit bounds the length of the transaction and the
+    /// number of audit rows one call can produce. Must be greater than zero when set.
+    /// </remarks>
+    public int? BulkOperationMaxRows { get; set; }
+
+    /// <summary>
+    /// Names treated as sensitive, matched by word and case-insensitively. Pre-populated with
     /// <see cref="AuditingDefaults.CommonSensitivePropertyNames"/>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// <b>Safe by default.</b> Audit rows are append-only, so a credential written into one cannot be
     /// taken back out. The list therefore starts with the conventional secret names —
-    /// <c>Password</c>, <c>PasswordHash</c>, <c>RefreshToken</c>, <c>AccessToken</c>, <c>Secret</c>,
-    /// <c>ApiKey</c> and the rest of <see cref="AuditingDefaults.CommonSensitivePropertyNames"/> — and
-    /// any property with one of those names is masked unless the application says otherwise.
-    /// Over-masking is visible and fixable; under-masking is neither.
+    /// <c>Password</c>, <c>Token</c>, <c>Secret</c>, <c>ApiKey</c>, <c>PrivateKey</c> and the rest of
+    /// <see cref="AuditingDefaults.CommonSensitivePropertyNames"/> — and is applied to every audited
+    /// property. Over-masking is visible and fixable; under-masking is neither.
+    /// </para>
+    /// <para>
+    /// <b>Matched by word, not by whole name.</b> A property is sensitive when its name contains an
+    /// entry as one or more whole words, so <c>Password</c> covers <c>UserPassword</c> and
+    /// <c>password_hash</c>, <c>Token</c> covers <c>ResetToken</c>, and <c>ApiKey</c> covers
+    /// <c>StripeApiKey</c> and <c>APIKey</c>. Words split at case changes, digits and the separators
+    /// <c>_</c>, <c>-</c> and <c>.</c>; <c>Lessons</c> does not match <c>Ssn</c>. Names this
+    /// over-masks, such as <c>TokenCount</c>, go in <see cref="NonSensitivePropertyNames"/>.
     /// </para>
     /// <para>
     /// Add your own names to the list (<c>o.SensitivePropertyNames.Add("NationalId")</c>). To unmask a
-    /// name that is not sensitive in your domain, remove it
+    /// word that is not sensitive in your domain, remove it
     /// (<c>o.SensitivePropertyNames.Remove("Secret")</c>), or <c>Clear()</c> the list to take full
     /// control. Configuration binding adds to the defaults rather than replacing them. Model
     /// configuration (<see cref="AuditMaskedAttribute"/>, <c>IsAuditMasked()</c>) applies regardless
@@ -76,6 +102,21 @@ public sealed class AuditOptions
         "CA2227:Collection properties should be read only",
         Justification = "Settable so configuration binding can replace the whole list.")]
     public IList<string> SensitivePropertyNames { get; set; } = [.. AuditingDefaults.CommonSensitivePropertyNames];
+
+    /// <summary>
+    /// Exact property names exempt from <see cref="SensitivePropertyNames"/>, matched
+    /// case-insensitively. Empty by default.
+    /// </summary>
+    /// <remarks>
+    /// For names the word match catches but that hold nothing secret, such as <c>TokenCount</c> or
+    /// <c>PasswordChangedAt</c>. Only the name convention is overridden: a property marked with
+    /// <see cref="AuditMaskedAttribute"/> or <c>IsAuditMasked()</c> stays masked.
+    /// </remarks>
+    [SuppressMessage(
+        "Usage",
+        "CA2227:Collection properties should be read only",
+        Justification = "Settable so configuration binding can replace the whole list.")]
+    public IList<string> NonSensitivePropertyNames { get; set; } = [];
 
     /// <summary>
     /// Entity types never audited, matched case-insensitively against the EF entity type name, the

@@ -11,7 +11,8 @@ namespace Simform.Data.Auditing.ExternalDemo.Api.Providers;
 /// <para>
 /// <b>Not for production.</b> A header the caller sets is not an authentication mechanism — anyone
 /// can claim to be anyone. This exists purely so the demo's audit trail can show more than one
-/// attributed user without the ceremony of a real identity provider. A production application would
+/// attributed user without the ceremony of a real identity provider, and <c>Program.cs</c> registers
+/// it only in the Development environment. A production application would
 /// register <c>HttpContextCurrentUserProvider</c> from <c>Simform.Data.Auditing.AspNetCore</c>
 /// instead (see the package README), reading the user from an authenticated
 /// <c>ClaimsPrincipal</c>.

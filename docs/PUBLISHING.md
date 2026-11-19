@@ -304,7 +304,9 @@ account).
 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) no longer names any account. The
 nuget.org account that owns the package is an organization account, supplied through the GitHub
 repository variable **`NUGET_USER`** (Settings → Secrets and variables → Actions → Variables); the
-workflow's first step fails fast if it is unset. The trusted-publishing policy on nuget.org must be
+publish job's first step fails fast if it is unset. That job `needs` a `ci` job, which runs
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — the full suite, SQL Server tier
+included — so nothing is published unless it passes. The trusted-publishing policy on nuget.org must be
 recreated under that organization account with:
 
 | Field | Value |

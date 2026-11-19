@@ -12,12 +12,16 @@
       included" true of the packed output.
     -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <EfCoreVersion>10.0.12</EfCoreVersion>
+    <EfCoreVersion Condition="'$(EfCoreVersion)' == ''">10.0.12</EfCoreVersion>
     <ExtensionsVersion>10.0.12</ExtensionsVersion>
   </PropertyGroup>
 
   <ItemGroup Label="EF Core">
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(EfCoreVersion)" />
+    <!-- Bounded above: DbContextAuditSink reaches EF's update entries through an internal API
+         (EF1001), which may change in any major release. The packed nuspec therefore says
+         [10.0.12, 11.0.0), and CI also builds against the newest EF 10 patch (ci.yml). Raise the
+         bound only after the suite passes on the new major version. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="[$(EfCoreVersion), 11.0.0)" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfCoreVersion)" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EfCoreVersion)" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />

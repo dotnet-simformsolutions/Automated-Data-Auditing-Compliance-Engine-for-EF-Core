@@ -20,6 +20,12 @@ internal sealed class TestDbContext(DbContextOptions<TestDbContext> options) : D
 
     public DbSet<Customer> Customers => Set<Customer>();
 
+    public DbSet<LongKeyed> LongKeyed => Set<LongKeyed>();
+
+    public DbSet<Versioned> Versioned => Set<Versioned>();
+
+    public DbSet<SuperGadget> SuperGadgets => Set<SuperGadget>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Widget>(entity =>
@@ -62,6 +68,25 @@ internal sealed class TestDbContext(DbContextOptions<TestDbContext> options) : D
             entity.ComplexProperty(e => e.Address, address => address.ComplexProperty(a => a.Geo));
             entity.ComplexCollection(e => e.Phones, phones => phones.ToJson());
         });
+
+        // A natural string key at SQL Server's default string-key width (nvarchar(450)): wider than
+        // the 256-character EntityId column, which is exactly the case column fitting exists for.
+        modelBuilder.Entity<LongKeyed>(entity =>
+        {
+            entity.HasKey(e => e.Code);
+            entity.Property(e => e.Code).HasMaxLength(450);
+        });
+
+        // An application-managed concurrency token: audited bulk operations compare only key and
+        // token for such an entity.
+        modelBuilder.Entity<Versioned>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Version).IsConcurrencyToken();
+        });
+
+        // Its name ends with "Gadget": a suffix match on EntityType would confuse it with Gadget.
+        modelBuilder.Entity<SuperGadget>(entity => entity.HasKey(e => e.Id));
 
         modelBuilder.ApplyAuditingConfiguration();
     }
@@ -178,4 +203,27 @@ internal sealed class Phone
     public string Kind { get; set; } = string.Empty;
 
     public string Number { get; set; } = string.Empty;
+}
+
+internal sealed class LongKeyed
+{
+    public string Code { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+}
+
+internal sealed class Versioned
+{
+    public Guid Id { get; set; }
+
+    public string Label { get; set; } = string.Empty;
+
+    public int Version { get; set; }
+}
+
+internal sealed class SuperGadget
+{
+    public Guid Id { get; set; }
+
+    public string Label { get; set; } = string.Empty;
 }

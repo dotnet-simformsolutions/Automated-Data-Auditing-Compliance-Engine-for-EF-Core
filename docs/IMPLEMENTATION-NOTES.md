@@ -85,10 +85,12 @@ Two smaller shape changes came with it:
   The audited path needs the plan cache, the user and correlation providers, the sink and the
   transaction strategy; threading all of that through an extension method would have meant either an
   `IServiceProvider` parameter or service-location, both worse than constructor injection.
-- `ExecuteUpdateAsync` reloads each affected row to read its new values, because a set-based update
-  leaves tracked instances stale. That is one query per affected row. It is correct and it is
-  documented on the method, but it means the audited update is suited to moderate batches; a
-  set-based refresh is the obvious next optimisation. `ExecuteDeleteAsync` has no such cost.
+- `ExecuteUpdateAsync` re-reads the affected rows to get their new values, because a set-based
+  update leaves tracked instances stale. Originally that was one reload per affected row; since
+  3.0.0 (§17, AUD-007) the rows are re-read in key chunks — 500 keys, or 50 for composite keys — so a
+  200-row update costs 2 `SELECT`s instead of 201. Rows the caller was already tracking are still
+  reloaded in place, one by one, so the caller's instances stay current. `ExecuteDeleteAsync` has no
+  such cost.
 
 ---
 
@@ -549,8 +551,10 @@ existing consumer upgrading would see values masked that were captured in clear 
    **Built:** it starts pre-populated with `AuditingDefaults.CommonSensitivePropertyNames` —
    `Password`, `PasswordHash`, `PasswordSalt`, `Token`, `RefreshToken`, `AccessToken`, `Secret`,
    `ClientSecret`, `ApiKey`, `PrivateKey`, `Ssn`, `SocialSecurityNumber`, `CreditCard`, `CardNumber`,
-   `Cvv`. Opt out per name with `o.SensitivePropertyNames.Remove("Secret")`, or take full control
-   with `Clear()`. Assigning a new list replaces the defaults; `o.UseCommonSensitivePropertyNames()`
+   `Cvv` (later also `Passphrase`, `ConnectionString`). Since §17 (AUD-001) entries match by word,
+   not exact name, so removing an entry (`o.SensitivePropertyNames.Remove("Secret")`) only stops that
+   word matching; a specific over-masked property is exempted with `o.NonSensitivePropertyNames`.
+   Take full control with `Clear()`. Assigning a new list replaces the defaults; `o.UseCommonSensitivePropertyNames()`
    re-adds them. Configuration binding adds to the defaults.
    **Why:** audit rows are immutable, so a leaked credential cannot be removed. Over-masking is
    visible and fixable; under-masking is neither. §5's argument — a name list is a guess about the
@@ -639,6 +643,7 @@ existing consumer upgrading would see values masked that were captured in clear 
     renaming them would generate spurious migrations.
 
 Test suite after these changes: **143 tests** — 130 on SQLite in-memory, 13 SQL Server integration.
+(See §17 for the count after the review fixes.)
 
 ## Verified against SQL Server
 
@@ -686,3 +691,142 @@ never touched `src/`.
 | `GET /swagger/v1/swagger.json` | `200 OK` |
 | Tables created | `Departments`, `Employees`, `AuditEntries`, `__EFMigrationsHistory` — nothing else |
 | Rows by action, full run | 5 Added, 1 Modified, 1 Deleted |
+
+## 17. 3.0.0 review fixes
+
+A second review of the unreleased `3.0.0` raised findings `AUD-001` to `AUD-013`. Eleven are fixed
+below. **Version unchanged: `3.0.0`, still unreleased** — the masking default was already the
+reason for the major bump, and word matching (AUD-001) widens the same change.
+
+1. **AUD-001 — Sensitive names match by word, not exact name.** `SensitiveNameMatcher` splits a
+   name at case changes, letter/digit boundaries and `_ - .`; a property is sensitive when
+   consecutive words, joined, equal an entry with separators removed. `Password` now masks
+   `UserPassword` and `password_hash`, `Token` masks `ResetToken`, `ApiKey` masks `StripeApiKey` and
+   `APIKey`, `Secret` masks `client_secret`; `Lessons` still does not match `Ssn`. New
+   `AuditOptions.NonSensitivePropertyNames` (exact, case-insensitive, empty by default) exempts
+   over-masked names such as `TokenCount`; it does not override `[AuditMasked]`/`IsAuditMasked()`.
+   Consequence: removing `"RefreshToken"` no longer unmasks `RefreshToken`, because `"Token"` still
+   matches — use `NonSensitivePropertyNames`. Defaults gained `Passphrase` and `ConnectionString`.
+2. **AUD-002 — Set-based writes to the audit table are refused.** `AuditSetBasedWriteGuard`, a
+   stateless singleton `IQueryExpressionInterceptor` attached by `AddDataAuditing(sp)` next to the
+   two existing interceptors, throws `AuditEntryImmutableException` for `ExecuteUpdate`/
+   `ExecuteDelete` whose target is `AuditEntry`, or a projection over a query reading it. Raw SQL
+   (`ExecuteSql`), other tools and other applications are not covered: the grants in
+   [`sql/audit-immutability.sql`](sql/audit-immutability.sql) are the control for those, and are now
+   a required production step ([`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md)).
+3. **AUD-004 — Options are validated at startup.** `AuditOptionsValidator` and
+   `AspNetCoreAuditOptionsValidator`, registered with `ValidateOnStart`, reject `MaxValueLength`
+   below `AuditOptions.MinimumMaxValueLength` (16), a null `MaskText` or name list, undefined enum
+   values, an empty `CorrelationHeader` and a non-positive `MaxCorrelationIdLength`, with
+   `OptionsValidationException` at host start (or first resolution without a host). Under
+   fail-closed, a bad value would otherwise have become a write outage on the first save.
+4. **AUD-005 — CI runs the whole suite on every change.** New `.github/workflows/ci.yml` (push to
+   `main`, pull requests, `workflow_call`), matrix `ef: [pinned, latest]`. Each leg starts a
+   throwaway SQL Server 2022 container with a per-run, masked `sa` password (no repository secret),
+   points `SIMFORM_AUDITING_TEST_SQLSERVER` at it, runs restore, build, a vulnerable-package check
+   and the tests, and fails if any test was skipped. Actions are pinned to commit SHAs.
+   `publish.yml` now has a `ci` job calling it, the publish job `needs: ci`, and its own test step
+   was removed. `SIMFORM_AUDITING_TEST_SQLSERVER` accepts either a server instance (Windows
+   authentication) or a full connection string without a database name.
+5. **AUD-006 — EF Core dependency bounded.** `Microsoft.EntityFrameworkCore` is
+   `[$(EfCoreVersion), 11.0.0)` in `Directory.Packages.props` (nuspec: `[10.0.12, 11.0.0)`), because
+   `DbContextAuditSink` uses an EF internal API (`EF1001`). `EfCoreVersion` is overridable
+   (`-p:EfCoreVersion=...`), which is how CI tests the newest 10.0.x.
+6. **AUD-007 — Audited bulk update re-reads in chunks.** New values are re-read in key chunks (500
+   single-column / 50 composite) instead of one reload per row; rows the caller already tracked are
+   reloaded in place so its instances stay current. A 200-row update went from 201 `SELECT`s to 2.
+7. **AUD-008 — Retrying execution strategies supported.** `SaveChangesAuditedAsync()` /
+   `SaveChangesAudited()` (namespace `Microsoft.EntityFrameworkCore`) run the save inside the
+   strategy with a transaction — `SaveChanges(acceptAllChangesOnSuccess: false)`, then
+   `AcceptAllChanges()` after commit — so a retry re-saves and re-audits exactly once. A plain
+   `SaveChanges` on a retrying context still throws `AuditingConfigurationException`, whose message
+   now names the helper. `AuditedBulkOperations` is unchanged: it still needs a non-retrying strategy
+   or a caller-opened transaction inside the strategy.
+8. **AUD-009 — Owned-type changes no longer flag `originalValuesUnavailable` falsely.** The
+   attached-entity heuristic considered only the owner's columns, so a change made only inside an
+   owned reference looked like an attach-without-load. It now also inspects the owned entries.
+9. **AUD-010 — Truncation never splits a surrogate pair.** `MaxValueLength` truncation steps back
+   one character rather than leave a lone high surrogate, which would be stored as U+FFFD.
+10. **AUD-011 — Synchronous fail-open path.** `IAuditFailureHandler` gained
+    `void OnAuditFailed(records, failure)`, called by synchronous `SaveChanges`. Its default runs
+    `OnAuditFailedAsync` on the thread pool and waits, so it cannot deadlock under a
+    `SynchronizationContext`; override it for a truly synchronous handler.
+11. **AUD-012 — Demo gated to Development.** The `X-Dev-User` provider is registered only in
+    Development, the `/api/audits` endpoints return 404 outside it, and history is capped at 500
+    rows.
+
+**Still open — owner action needed:**
+
+- **AUD-003 — Git history.** Earlier commits still contain material removed from the current tree;
+  the history must be rewritten or replaced with a fresh one before the repository is made public
+  ([`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) §3).
+- **AUD-013 — License.** `LICENSE` is still a placeholder pending legal sign-off
+  ([`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) §1).
+
+Test suite after these fixes: **186 tests** — 173 on SQLite in-memory, 13 SQL Server integration.
+186/186 passed against a real SQL Server, and again with EF Core 10.0.14; with no server reachable,
+173 pass and 13 skip.
+
+## 18. 3.1.0 — code and security review fixes
+
+An evidence-based review (`review/Simform.Data.Auditing_Review_2026-11-18.html`) reproduced five
+defects with probes against SQLite and SQL Server 2022 and raised findings `SDA-001` to `SDA-008`.
+All are addressed below. **Version `3.1.0`**: new public API (`ForEntity`, `ForEntityType`,
+`BulkOperationMaxRows`, `[AuditScopeIndependent]`) and no schema change. Every behaviour change
+turns a previously silent wrong result into a correct write or an explicit error.
+
+1. **SDA-001 / SDA-002 — Over-long values are fitted to their columns instead of failing the
+   write.** A 300-character string key (legal in `nvarchar(450)`), a composite key of two
+   130-character parts, a 300-character name claim or a correlation id above 128 characters used to
+   overflow `EntityId`/`UserName`/`CorrelationId` and, fail-closed, roll the business write back on
+   SQL Server. New `Internal/AuditColumnFitter` reads each bounded column's maximum length from the
+   model (so `configure` overrides are honoured), and stores an over-long value as a readable prefix +
+   `#~` + its SHA-256 — deterministic, indexable, within the column — keeping the full value in
+   `MetadataJson` as `full{Column}`. An over-long `EntityKeyJson` becomes `NULL` with
+   `fullEntityKeyJson`, since a hashed prefix is not valid JSON. Applied to interceptor and bulk
+   records alike. `MaxCorrelationIdLength` deliberately keeps no upper bound: a raised limit can no
+   longer break a write.
+2. **SDA-003 — Bulk operations match on the values they read.** Each `DELETE`/`UPDATE` statement
+   is restricted by key (an index seek) and then, per row, by the values just read: the entity's
+   concurrency tokens if it has any, otherwise every audited, comparable scalar column, all
+   parameterised. A concurrent change to any of them makes the affected count differ, so
+   `AuditConcurrencyException` replaces the stale old values and the misattribution the probe
+   showed (another session's change recorded under this caller's name). Owned and complex parts are
+   covered through a concurrency token. The README claim this contradicted is now true.
+3. **SDA-005 — Bulk operations run in bounded chunks.** Keys are read first; then up to 500 rows per
+   chunk (fewer for wide rows) are loaded, written, re-read and audited, then released. All chunks
+   share one transaction. The change tracker never holds more than one chunk plus its records
+   (`BulkConcurrencyTests.The_change_tracker_holds_at_most_one_chunk...`); peak working set for a
+   100,000-row SQLite delete fell from 757 MB to 332 MB, most of the rest being the in-memory
+   database itself. Write statements cover 50 rows: the per-row value check grows with rows², and
+   10/50/100/167/333 were measured. The price of exact old values is time: about 15.6 s against
+   9.7 s for that delete (most of either is one audit `INSERT` per row). New
+   `AuditOptions.BulkOperationMaxRows` (default `null`) refuses an oversized call before writing.
+4. **SDA-004 — Shared-options contexts are verified.** `AddDbContextPool`,
+   `AddPooledDbContextFactory`, a singleton `AddDbContextFactory` and root resolution build options
+   once from the root provider; a scoped custom user provider then silently attributed every row to
+   one scope (probe: `UserId = null` for three different users in Production) and Development threw
+   an unexplained scope-validation error. `AddDataAuditing(sp)` now recognises the root provider
+   (`Internal/AuditRootScope`), resolves the shared interceptor from one long-lived scope, and
+   requires every provider, enricher, sink and failure handler it holds to carry the new
+   `[AuditScopeIndependent]` attribute — all built-ins do — or throws `AuditingConfigurationException`
+   naming them. A pooled context re-checks once on save, for containers where the root cannot be
+   recognised. Pooling with the built-in providers now works in Development too. See
+   [IDENTITY.md §8](IDENTITY.md#8-dbcontext-pooling-and-factories).
+5. **SDA-006 — Hand-made audit records are refused.** `AuditImmutabilityInterceptor` now also
+   rejects an `Added` `AuditEntry` unless the pipeline is writing it (an internal `AsyncLocal`
+   sink-write scope around every sink call, so custom sinks that save through a context still work)
+   or the caller is inside `AuditSuppressionScope` (import and migration tooling).
+6. **SDA-007 — Exact lookups.** `AuditEntryQueryExtensions.ForEntity<T>(db, keyValues)`,
+   `ForEntity(db, entity)` and `ForEntityType<T>(db)` compute the stored type name and canonical
+   (fitted) id and filter by equality — an index seek — replacing the README's
+   `EntityType.EndsWith(...)` pattern, which scanned and also matched `ContractEmployee`. README and
+   demo updated.
+7. **SDA-008 (partial) — CI SQL Server image pinned by digest.** EF Core 11 support remains a
+   separate, deliberate major (the sink's `EF1001` dependency must be re-verified).
+
+Tests: 227 (210 SQLite + 17 SQL Server), all passing against SQL Server 2022, up from 186. New:
+`ColumnFittingTests`, `BulkConcurrencyTests`, `SharedOptionsTests`, `AuditTrailIntegrityTests`,
+`SqlServerHardeningTests`. One existing assertion changed by design:
+`Bulk_update_reads_new_values_in_chunks_not_row_by_row` now allows the keys `SELECT` plus two per
+chunk.

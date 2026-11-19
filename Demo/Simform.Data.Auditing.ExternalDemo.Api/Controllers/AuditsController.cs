@@ -14,12 +14,20 @@ namespace Simform.Data.Auditing.ExternalDemo.Api.Controllers;
 /// directly; every row visible through these two endpoints was produced by
 /// <c>AuditSaveChangesInterceptor</c> reacting to an ordinary <c>SaveChangesAsync</c> call in
 /// <see cref="DepartmentsController"/> or <see cref="EmployeesController"/>.
+/// <para>
+/// The trail holds personal data, and this demo has no authentication, so the endpoints answer only
+/// in Development and return 404 everywhere else. A real application would put them behind an
+/// authorization policy for auditors instead.
+/// </para>
 /// </remarks>
 /// <param name="db">The database context.</param>
+/// <param name="environment">The hosting environment, used to refuse requests outside Development.</param>
 [ApiController]
 [Route("api/audits")]
-public sealed class AuditsController(HrDbContext db) : ControllerBase
+public sealed class AuditsController(HrDbContext db, IWebHostEnvironment environment) : ControllerBase
 {
+    private const int MaxRows = 500;
+
     /// <summary>
     /// Recent audit entries, most recent first.
     /// </summary>
@@ -36,6 +44,11 @@ public sealed class AuditsController(HrDbContext db) : ControllerBase
         [FromQuery] int take,
         CancellationToken cancellationToken)
     {
+        if (!environment.IsDevelopment())
+        {
+            return NotFound();
+        }
+
         var query = db.AuditEntries.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(correlationId))
@@ -45,7 +58,7 @@ public sealed class AuditsController(HrDbContext db) : ControllerBase
 
         var entries = await query
             .OrderByDescending(a => a.TimestampUtc)
-            .Take(take <= 0 ? 50 : Math.Min(take, 500))
+            .Take(take <= 0 ? 50 : Math.Min(take, MaxRows))
             .ToListAsync(cancellationToken);
 
         return Ok(entries);
@@ -55,21 +68,39 @@ public sealed class AuditsController(HrDbContext db) : ControllerBase
     /// The full audit history of one entity, most recent first.
     /// </summary>
     /// <param name="entityType">
-    /// The entity type name — e.g. <c>Employee</c> or <c>Department</c>. Matched against the end of
-    /// the stored (fully-qualified) entity type name, so the short name is enough.
+    /// The entity type's short name — e.g. <c>Employee</c> or <c>Department</c> — resolved to the
+    /// model's entity type, whose full name is then matched exactly (an index seek, and never another
+    /// type whose name merely ends the same way).
     /// </param>
     /// <param name="entityId">The entity's primary key, rendered as <see cref="AuditEntry.EntityId"/> stores it.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <remarks>Returns at most the 500 most recent entries.</remarks>
     [HttpGet("{entityType}/{entityId}")]
     public async Task<ActionResult<IReadOnlyList<AuditEntry>>> GetHistory(
         string entityType,
         string entityId,
         CancellationToken cancellationToken)
     {
+        if (!environment.IsDevelopment())
+        {
+            return NotFound();
+        }
+
+        var type = db.Model.GetEntityTypes()
+            .FirstOrDefault(t => string.Equals(t.ClrType.Name, entityType, StringComparison.OrdinalIgnoreCase));
+        if (type is null)
+        {
+            return NotFound();
+        }
+
+        // In typed code, prefer db.AuditEntries.ForEntity<Employee>(db, id): it also applies the
+        // stored form of keys too long for the EntityId column.
+        var typeName = type.Name;
         var entries = await db.AuditEntries
             .AsNoTracking()
-            .Where(a => a.EntityType.EndsWith(entityType) && a.EntityId == entityId)
+            .Where(a => a.EntityType == typeName && a.EntityId == entityId)
             .OrderByDescending(a => a.TimestampUtc)
+            .Take(MaxRows)
             .ToListAsync(cancellationToken);
 
         return Ok(entries);

@@ -150,6 +150,9 @@ public sealed class ModelShapeTests
         SnapshotJson.Parse(modified.NewValues).GetProperty("Location").GetProperty("City")
             .GetString().ShouldBe("Surat");
         modified.ChangedColumns!.ShouldContain("Location.City");
+
+        // The owned entry was loaded, so its original values are real: no reliability warning.
+        modified.MetadataJson.ShouldBeNull();
     }
 
     [Fact]
@@ -217,5 +220,24 @@ public sealed class ModelShapeTests
         label.ShouldNotBeNull();
         label.ShouldEndWith("[truncated]");
         label.Length.ShouldBeLessThan(100);
+    }
+
+    [Fact]
+    public async Task Truncation_never_splits_a_surrogate_pair()
+    {
+        // The 16-character limit lands between the two halves of the emoji. Keeping the high half
+        // alone would store U+FFFD, so the cut steps back one character instead.
+        await using var host = await AuditingTestHost.CreateAsync(options => options.MaxValueLength = 16);
+
+        await host.InScopeAsync(async db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = new string('x', 15) + "\U0001F600tail" });
+            await db.SaveChangesAsync();
+        });
+
+        var label = SnapshotJson.StringOrNull((await host.GetSingleRecordAsync("Gadget")).NewValues, "Label");
+
+        label.ShouldBe(new string('x', 15) + "\u2026[truncated]");
+        label!.ShouldNotContain('\uFFFD');
     }
 }

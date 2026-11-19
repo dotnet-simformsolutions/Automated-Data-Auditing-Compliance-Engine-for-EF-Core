@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Simform.Data.Auditing;
 using Simform.Data.Auditing.Interception;
 using Simform.Data.Auditing.Internal;
@@ -83,12 +84,18 @@ public static class AuditingServiceCollectionExtensions
 
     private static AuditingBuilder AddCore(IServiceCollection services)
     {
+        // A bad value from configuration fails at startup, not on the first audited save.
+        services.AddOptions<AuditOptions>().ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<AuditOptions>, AuditOptionsValidator>());
+
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ISensitivePropertyPolicy, DefaultSensitivePropertyPolicy>();
         services.TryAddSingleton<AuditPlanCache>();
         services.TryAddSingleton<AuditJsonSerializer>();
         services.TryAddSingleton<IAuditTransactionStrategy, DefaultAuditTransactionStrategy>();
         services.TryAddSingleton<AuditImmutabilityInterceptor>();
+        services.TryAddSingleton(static sp => new AuditRootScope(sp));
 
         services.TryAddScoped<ICurrentUserProvider, NullCurrentUserProvider>();
         services.TryAddScoped<ICorrelationIdProvider, ActivityCorrelationIdProvider>();

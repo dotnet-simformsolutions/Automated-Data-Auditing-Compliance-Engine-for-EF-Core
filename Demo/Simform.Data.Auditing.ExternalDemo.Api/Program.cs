@@ -39,12 +39,16 @@ builder.Services.AddDataAuditingForAspNetCore(
     },
     configureAspNetCore: options => options.CorrelationHeader = "X-Correlation-ID");
 
-// 2. Override the default user provider with a development/test one, so this demo can simulate
-//    different users via a header instead of standing up real authentication. Registered last, so
-//    it wins over the HttpContextCurrentUserProvider the line above already registered — see
-//    Providers/DevelopmentCurrentUserProvider.cs for why this is explicitly NOT for production use.
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ICurrentUserProvider, DevelopmentCurrentUserProvider>();
+// 2. In Development only, override the default user provider with one that reads an X-Dev-User
+//    header, so this demo can simulate different users without standing up real authentication.
+//    Registered last, so it wins over the HttpContextCurrentUserProvider the line above already
+//    registered. In any other environment the header is ignored and the user comes from the
+//    authenticated principal — see Providers/DevelopmentCurrentUserProvider.cs.
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddScoped<ICurrentUserProvider, DevelopmentCurrentUserProvider>();
+}
 
 // 3. Attach the interceptors. The (sp, options) overload keeps the interceptor scoped, so the
 //    scoped user provider above is resolved per request rather than captured once.

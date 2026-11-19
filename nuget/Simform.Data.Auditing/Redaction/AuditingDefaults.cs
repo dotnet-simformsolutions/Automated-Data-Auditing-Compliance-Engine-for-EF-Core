@@ -11,7 +11,8 @@ public static class AuditingDefaults
     /// tokens and a few common PII fields.
     /// </summary>
     /// <remarks>
-    /// Masked by default. A starting point, not a guarantee — every application has its own sensitive
+    /// Masked by default, matched by word: <c>Token</c> also masks <c>ResetToken</c> and
+    /// <c>refresh_token</c> (see <see cref="AuditOptions.SensitivePropertyNames"/>). A starting point, not a guarantee — every application has its own sensitive
     /// properties this list cannot know about (a custom <c>NationalId</c>, an internal
     /// <c>SecurityAnswer</c>, and so on), which is exactly why
     /// <see cref="AuditOptions.SensitivePropertyNames"/> stays a plain, editable list rather than a
@@ -21,7 +22,7 @@ public static class AuditingDefaults
     [
         "Password", "PasswordHash", "PasswordSalt", "Token", "RefreshToken", "AccessToken",
         "Secret", "ClientSecret", "ApiKey", "PrivateKey", "Ssn", "SocialSecurityNumber",
-        "CreditCard", "CardNumber", "Cvv",
+        "CreditCard", "CardNumber", "Cvv", "Passphrase", "ConnectionString",
     ];
 }
 

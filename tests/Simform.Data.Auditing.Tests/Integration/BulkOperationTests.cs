@@ -176,6 +176,58 @@ public sealed class BulkOperationTests
         (await host.GetAuditEntriesAsync()).Count(r => r.Action == AuditAction.Deleted).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task Bulk_update_reads_new_values_in_chunks_not_row_by_row()
+    {
+        // 600 rows: one SELECT for the keys, then per chunk of up to 500 rows one SELECT (old values),
+        // one UPDATE and one SELECT (new values) — a handful of statements, not one per row.
+        var counter = new SelectCounter();
+        await using var host = await AuditingTestHost.CreateAsync(configureDbContext: o => o.AddInterceptors(counter));
+        await SeedAsync(host, [.. Enumerable.Range(0, 600).Select(i => $"bulk-{i}")]);
+
+        counter.Selects = 0;
+        await host.InScopeAsync(async (db, services) =>
+        {
+            var updated = await services.GetRequiredService<AuditedBulkOperations>().ExecuteUpdateAsync(
+                db.Gadgets.Where(g => g.Label.StartsWith("bulk-")),
+                db,
+                s => s.SetProperty(g => g.Label, "done"));
+
+            updated.ShouldBe(600);
+        });
+
+        counter.Selects.ShouldBeLessThanOrEqualTo(1 + (2 * (int)Math.Ceiling(600 / 500.0)));
+
+        var updates = (await host.GetAuditEntriesAsync()).Where(r => r.Action == AuditAction.Modified).ToList();
+        updates.Count.ShouldBe(600);
+        updates.ShouldAllBe(r => SnapshotJson.StringOrNull(r.NewValues, "Label") == "done");
+        updates.Select(r => r.EntityId).Distinct().Count().ShouldBe(600);
+    }
+
+    [Fact]
+    public async Task An_instance_the_caller_already_tracks_is_refreshed_by_a_bulk_update()
+    {
+        await using var host = await AuditingTestHost.CreateAsync();
+        await SeedAsync(host, "tracked", "untracked");
+
+        await host.InScopeAsync(async (db, services) =>
+        {
+            var mine = await db.Gadgets.SingleAsync(g => g.Label == "tracked");
+
+            await services.GetRequiredService<AuditedBulkOperations>().ExecuteUpdateAsync(
+                db.Gadgets,
+                db,
+                s => s.SetProperty(g => g.Label, g => g.Label + "-v2"));
+
+            // The caller's reference is still tracked and shows the database's new value.
+            mine.Label.ShouldBe("tracked-v2");
+            db.Entry(mine).State.ShouldBe(EntityState.Unchanged);
+        });
+
+        var updates = (await host.GetAuditEntriesAsync()).Where(r => r.Action == AuditAction.Modified).ToList();
+        updates.Select(r => SnapshotJson.StringOrNull(r.NewValues, "Label")).Order().ShouldBe(["tracked-v2", "untracked-v2"]);
+    }
+
     private static Task SeedAsync(AuditingTestHost host, params string[] labels) =>
         host.InScopeAsync(async db =>
         {
@@ -186,6 +238,25 @@ public sealed class BulkOperationTests
 
             await db.SaveChangesAsync();
         });
+
+    private sealed class SelectCounter : DbCommandInterceptor
+    {
+        public int Selects { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            {
+                Selects++;
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
 
     /// <summary>
     /// Runs a statement just before the first matching command, on the same connection and

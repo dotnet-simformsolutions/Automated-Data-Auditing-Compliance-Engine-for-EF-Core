@@ -9,6 +9,7 @@ namespace Simform.Data.Auditing;
 /// Returns <see langword="null"/> rather than a placeholder principal. An audit trail that admits it
 /// does not know who acted is more useful than one that confidently says "anonymous".
 /// </remarks>
+[AuditScopeIndependent]
 public sealed class NullCurrentUserProvider : ICurrentUserProvider
 {
     /// <inheritdoc />
@@ -19,6 +20,7 @@ public sealed class NullCurrentUserProvider : ICurrentUserProvider
 /// A user provider returning a fixed principal, for migrations, seeding and background jobs.
 /// </summary>
 /// <param name="user">The principal to attribute changes to.</param>
+[AuditScopeIndependent]
 public sealed class StaticCurrentUserProvider(AuditUser user) : ICurrentUserProvider
 {
     /// <inheritdoc />
@@ -32,6 +34,7 @@ public sealed class StaticCurrentUserProvider(AuditUser user) : ICurrentUserProv
 /// Set the user at the message-handling boundary with <see cref="AuditContext.SetUser"/>, the same
 /// way ASP.NET Core sets it at the request boundary.
 /// </remarks>
+[AuditScopeIndependent]
 public sealed class AmbientCurrentUserProvider : ICurrentUserProvider
 {
     /// <inheritdoc />
@@ -132,6 +135,7 @@ public static class AuditContext
 /// Preferring <see cref="Activity.TraceId"/> is what makes an audit trail joinable to the
 /// distributed trace that produced it.
 /// </remarks>
+[AuditScopeIndependent]
 public sealed class ActivityCorrelationIdProvider : ICorrelationIdProvider
 {
     /// <inheritdoc />
