@@ -68,6 +68,7 @@ internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions>
         CheckDefined(options.ModifiedValues, nameof(AuditOptions.ModifiedValues), failures);
         CheckDefined(options.OwnedEntities, nameof(AuditOptions.OwnedEntities), failures);
         CheckDefined(options.SensitiveBehavior, nameof(AuditOptions.SensitiveBehavior), failures);
+        CheckDefined(options.IdGeneration, nameof(AuditOptions.IdGeneration), failures);
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }

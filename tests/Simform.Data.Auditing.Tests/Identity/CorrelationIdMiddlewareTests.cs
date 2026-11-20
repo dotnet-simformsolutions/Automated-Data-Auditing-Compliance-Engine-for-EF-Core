@@ -91,7 +91,7 @@ public sealed class CorrelationIdMiddlewareTests
         RequestDelegate next,
         Action<AspNetCoreAuditOptions>? configure = null)
     {
-        var options = new AspNetCoreAuditOptions();
+        var options = new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true };
         configure?.Invoke(options);
 
         return new CorrelationIdMiddleware(

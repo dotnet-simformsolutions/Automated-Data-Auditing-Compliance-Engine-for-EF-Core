@@ -64,6 +64,32 @@ public enum OwnedEntityHandling
     Ignore = 2,
 }
 
+/// <summary>How <see cref="AuditEntry.Id"/> values are generated.</summary>
+public enum AuditIdGeneration
+{
+    /// <summary>
+    /// <see cref="SqlServerSequential"/> when the context uses the SQL Server provider, otherwise
+    /// <see cref="Version7"/>.
+    /// </summary>
+    Automatic = 0,
+
+    /// <summary>
+    /// RFC 9562 version 7 GUIDs with a monotonic counter in the 12 <c>rand_a</c> bits, so ids created
+    /// in the same millisecond still increase. Sequential for databases that compare a GUID byte by
+    /// byte from the start, or as text: PostgreSQL <c>uuid</c>, SQLite, MySQL.
+    /// </summary>
+    Version7 = 1,
+
+    /// <summary>
+    /// Sequential in SQL Server's <c>uniqueidentifier</c> sort order, which compares bytes 10-15
+    /// first. The same layout as EF Core's <c>SequentialGuidValueGenerator</c>: a per-process
+    /// counter seeded from the clock in the bytes SQL Server compares first, random bytes elsewhere.
+    /// A version 7 GUID is random in exactly those bytes, so on SQL Server it fragments a clustered
+    /// key almost completely.
+    /// </summary>
+    SqlServerSequential = 2,
+}
+
 /// <summary>What happens to the value of a property classified as sensitive.</summary>
 public enum SensitiveValueBehavior
 {

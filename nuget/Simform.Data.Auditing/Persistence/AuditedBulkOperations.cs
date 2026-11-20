@@ -188,7 +188,7 @@ public sealed class AuditedBulkOperations(
 
             var check = ConcurrencyCheck.For(context.Model.FindEntityType(typeof(TEntity))!, plan);
             var limits = AuditColumnLimits.For(context.Model);
-            var batch = NewBatch(limits);
+            var batch = NewBatch(limits, context);
             var verb = isUpdate ? "updated" : "deleted";
             var total = 0;
 
@@ -250,13 +250,22 @@ public sealed class AuditedBulkOperations(
                     var refreshed = await RefreshAsync<TEntity>(context, plan, entries, callerTracked, cancellationToken)
                         .ConfigureAwait(false);
 
+                    // The counts matched inside the transaction, so a row the refresh cannot find by
+                    // its old key is one whose key the setters changed. Its record could not be built,
+                    // and committing without it would leave a change with no trace: roll back instead.
+                    var missing = before.Count(b => !refreshed.ContainsKey(b.Id));
+                    if (missing > 0)
+                    {
+                        throw new InvalidOperationException(
+                            $"An audited bulk update on {typeof(TEntity).Name} changed the key of {missing} row(s), "
+                            + "so their new values could not be read back and audited. Nothing was kept. An "
+                            + "audited ExecuteUpdate must not set a key property; change keys through "
+                            + "SaveChanges, which audits the old row as Deleted and the new one as Added.");
+                    }
+
                     foreach (var (oldSnapshot, id, keyJson) in before)
                     {
-                        if (!refreshed.TryGetValue(id, out var entry))
-                        {
-                            // Cannot happen once the counts matched inside the transaction.
-                            continue;
-                        }
+                        var entry = refreshed[id];
 
                         var newSnapshot = EntitySnapshotBuilder.Build(
                             entry, plan, planCache, _options, SnapshotValueSource.Current);
@@ -349,7 +358,11 @@ public sealed class AuditedBulkOperations(
         CancellationToken cancellationToken)
         where TEntity : class
     {
+        // AsTracking: the caller's query may be AsNoTracking(), and an untracked entity has no shadow
+        // property values (foreign keys, timestamps), so the value check built from them would match
+        // no row and fail as a false concurrency conflict. The caller's filters are kept.
         var entities = await source
+            .AsTracking()
             .Where(BuildKeyPredicate<TEntity>(keyProperties, keys))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -696,8 +709,9 @@ public sealed class AuditedBulkOperations(
 
     // ---------------------------------------------------------------- records
 
-    private BulkBatch NewBatch(AuditColumnLimits limits) => new(
+    private BulkBatch NewBatch(AuditColumnLimits limits, DbContext context) => new(
         timeProvider.GetUtcNow(),
+        AuditIdGenerator.Resolve(context, _options.IdGeneration),
         AuditColumnFitter.FitBatch(
             limits,
             userProvider.GetCurrentUser(),
@@ -706,7 +720,7 @@ public sealed class AuditedBulkOperations(
             _options.SourceName));
 
     /// <summary>What every record of one bulk call shares.</summary>
-    private readonly record struct BulkBatch(DateTimeOffset Timestamp, FittedBatchValues Values);
+    private readonly record struct BulkBatch(DateTimeOffset Timestamp, AuditIdGeneration IdScheme, FittedBatchValues Values);
 
     private AuditEntry CreateRecord(
         BulkBatch bulk,
@@ -732,7 +746,7 @@ public sealed class AuditedBulkOperations(
 
         return new AuditEntry
         {
-            Id = Guid.CreateVersion7(),
+            Id = AuditIdGenerator.NewId(bulk.IdScheme),
             TimestampUtc = bulk.Timestamp,
             UserId = batch.UserId,
             UserName = batch.UserName,

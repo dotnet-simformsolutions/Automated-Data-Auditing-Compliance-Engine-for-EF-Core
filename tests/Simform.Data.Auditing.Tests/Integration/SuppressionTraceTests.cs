@@ -109,13 +109,16 @@ public sealed class SuppressionTraceTests
         context.Request.Headers["X-Correlation-ID"] = "victim-request-0001";
         var accessor = new HttpContextAccessor { HttpContext = context };
 
-        var trusting = new HttpContextCorrelationIdProvider(accessor, Options.Create(new AspNetCoreAuditOptions()));
-        var distrusting = new HttpContextCorrelationIdProvider(
-            accessor, Options.Create(new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = false }));
+        var trusting = new HttpContextCorrelationIdProvider(
+            accessor, Options.Create(new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true }));
+        var byDefault = new HttpContextCorrelationIdProvider(accessor, Options.Create(new AspNetCoreAuditOptions()));
 
         trusting.GetCorrelationId().ShouldBe("victim-request-0001");
-        distrusting.GetCorrelationId().ShouldNotBe("victim-request-0001");
-        distrusting.GetCorrelationId().ShouldBe(context.TraceIdentifier);
+
+        // Distrust is the default: a client cannot choose the id its changes are grouped under.
+        new AspNetCoreAuditOptions().TrustInboundCorrelationHeader.ShouldBeFalse();
+        byDefault.GetCorrelationId().ShouldNotBe("victim-request-0001");
+        byDefault.GetCorrelationId().ShouldBe(context.TraceIdentifier);
     }
 }
 

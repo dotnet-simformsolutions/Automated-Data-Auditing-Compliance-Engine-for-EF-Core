@@ -21,7 +21,14 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>efcore;entity-framework;audit;auditing;audit-trail;interceptor</PackageTags>
 
-    <!-- 3.1.0: review fixes (IMPLEMENTATION-NOTES.md §18). Over-long keys, names and correlation ids
+    <!-- 4.0.0: review fixes (IMPLEMENTATION-NOTES.md §19-§20). Major because defaults change what
+         consumers see: a SaveChanges interceptor registered after auditing is refused
+         (AuditingConfigurationException); TrustInboundCorrelationHeader defaults to false; on SQL
+         Server AuditEntry ids are SQL Server-sequential rather than version 7 (AuditOptions.
+         IdGeneration). Also: primitive collections recorded as arrays, key-changing audited bulk
+         updates rolled back, failure-handler exceptions no longer fail a committed save, more
+         secret names masked by default. No schema change.
+         3.1.0: review fixes (IMPLEMENTATION-NOTES.md §18). Over-long keys, names and correlation ids
          are fitted to their columns instead of failing the write; audited bulk operations match on
          the values they read and run in bounded chunks; shared-options contexts (pooling, singleton
          factories) are verified at configuration time; hand-made AuditEntry rows are refused; new
@@ -30,7 +37,7 @@
          audit rows contain, so this is a major bump. Also: transaction-lifecycle, fail-open/closed,
          complex-type and bulk-operation fixes (see IMPLEMENTATION-NOTES.md).
          2.0.0: Simform.Data.Auditing.AspNetCore merged into this package. -->
-    <VersionPrefix>3.1.0</VersionPrefix>
+    <VersionPrefix>4.0.0</VersionPrefix>
 
     <!-- The Simform-owned repository. Keep in sync with the absolute links in README.md, which is
          also the nuget.org package page, and with the trusted-publishing policy on nuget.org. -->

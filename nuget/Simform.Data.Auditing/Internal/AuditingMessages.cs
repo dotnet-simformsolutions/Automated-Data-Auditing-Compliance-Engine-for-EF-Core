@@ -14,5 +14,16 @@ internal static class AuditingMessages
         + "(IHttpContextAccessor, AuditContext, an AsyncLocal) at call time and mark it "
         + "[AuditScopeIndependent]. See docs/IDENTITY.md, \"DbContext pooling and factories\".";
 
+    public static string SaveChangesInterceptorsAfterAuditing(Type? contextType, IReadOnlyList<string> interceptorTypes) =>
+        $"{ContextName(contextType)} has SaveChanges interceptors registered after the auditing "
+        + $"interceptor: {string.Join(", ", interceptorTypes)}. The auditing interceptor opens its "
+        + "transaction in SavingChanges, so it must be the last SaveChanges interceptor to run: EF Core "
+        + "reports no failure when a later one throws there, which would leave the transaction open on "
+        + "the context and silently roll back whatever the context does next, and a later one that "
+        + "suppresses the save would leave audit records describing changes that were never made. "
+        + "Call AddInterceptors(...) before AddDataAuditing(sp) in the AddDbContext callback. "
+        + "OnConfiguring runs after that callback, so move SaveChanges interceptors added there into "
+        + "it. Command, connection and transaction interceptors are unaffected.";
+
     private static string ContextName(Type? contextType) => contextType?.Name ?? "this DbContext";
 }

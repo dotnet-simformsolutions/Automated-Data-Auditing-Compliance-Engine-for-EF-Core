@@ -37,7 +37,17 @@ builder.Services.AddDataAuditingForAspNetCore(
         // package's SENSITIVE-DATA.md). Salary is not a secret name, so Employee.Salary is masked
         // explicitly via IsAuditMasked() in HrDbContext.OnModelCreating.
     },
-    configureAspNetCore: options => options.CorrelationHeader = "X-Correlation-ID");
+    configureAspNetCore: options =>
+    {
+        options.CorrelationHeader = "X-Correlation-ID";
+
+        // The walkthrough groups several requests under one X-Correlation-ID it chooses. The
+        // package ignores that client-chosen header by default (a caller could otherwise file its
+        // changes under another request's id), so the demo opts in — in Development only, like
+        // its X-Dev-User header. Behind a real gateway, enable it only if the gateway sets the
+        // header and strips it from client requests.
+        options.TrustInboundCorrelationHeader = builder.Environment.IsDevelopment();
+    });
 
 // 2. In Development only, override the default user provider with one that reads an X-Dev-User
 //    header, so this demo can simulate different users without standing up real authentication.

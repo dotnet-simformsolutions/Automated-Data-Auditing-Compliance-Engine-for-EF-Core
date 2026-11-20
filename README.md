@@ -20,7 +20,7 @@ dotnet add package Simform.Data.Auditing
 ```
 
 ```xml
-<PackageReference Include="Simform.Data.Auditing" Version="3.1.0" />
+<PackageReference Include="Simform.Data.Auditing" Version="4.0.0" />
 ```
 
 One NuGet dependency (`Microsoft.EntityFrameworkCore`, `[10.0.12, 11.0.0)`) plus a `FrameworkReference` to
@@ -46,6 +46,24 @@ builder.Services.AddDbContext<AppDbContext>((sp, options) => options
 Use the `(sp, options)` overload, not a version that doesn't take `sp`. A singleton-captured
 interceptor would resolve `ICurrentUserProvider` once for the whole process and attribute every
 subsequent audit row to whichever user happened to make the first request.
+
+**Add your own `SaveChanges` interceptors before `AddDataAuditing(sp)`**, so the auditing interceptor
+runs last:
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>((sp, options) => options
+    .UseSqlServer(connectionString)
+    .AddInterceptors(sp.GetRequiredService<ValidationInterceptor>())   // first
+    .AddDataAuditing(sp));                                            // last
+```
+
+The auditing interceptor opens its transaction in `SavingChanges`. EF Core reports no failure when
+a *later* `SavingChanges` interceptor throws, so the transaction would stay open on the context and
+silently roll back whatever that context did next; a later interceptor that suppresses the save
+would leave records for changes that were never made. A save on a context configured that way
+throws `AuditingConfigurationException` naming the interceptors, rather than risking either.
+`OnConfiguring` runs after the `AddDbContext` callback, so move `SaveChanges` interceptors added
+there into the callback. Command, connection and transaction interceptors can go anywhere.
 
 `AddDbContextPool`, `AddPooledDbContextFactory` and a singleton `AddDbContextFactory` build the
 options once, so one interceptor serves every scope. That works with the package's own providers
@@ -172,14 +190,15 @@ table — masked, not omitted, as
 | **Shadow properties** | Captured by default; they carry the foreign keys and timestamps that explain a change |
 | **Owned types** | Folded into the owner's snapshot — including when the owner itself is `Unchanged` |
 | **Complex types** | `ComplexProperty` values nested as JSON objects (changes reported as `Address.City`), `ComplexCollection` values as arrays |
+| **Primitive collections** | `List<string>`, `int[]` and other primitive-collection properties recorded as JSON arrays, old and new; more than `MaxValueLength` elements are cut with a marker that gives the real count |
 | **Sensitive data** | Common secret names (`Password`, `Token`, `ApiKey`, `Secret`, `Pin`, `Otp`, `SecurityStamp`, …) and framework secret columns (ASP.NET Core Identity tokens, Data Protection keys) masked by default, matched by word (`UserPassword`, `ResetToken`, `client_secret`), plus model configuration or attributes per property; masked, not omitted, unless told otherwise |
 | **Exclusion** | `[AuditIgnore]`, `IsAuditIgnored()`, or `IgnoredEntities` / `IgnoredProperties` in configuration |
 | **JSON** | Naming policy, indentation, and serializer options for custom value types |
 | **Transactions** | The interceptor opens one when the caller has not, so the audit write is atomic with the change |
-| **Failure** | Fail-closed by default; fail-open requires a failure handler, which also receives the records if the commit itself fails. The transaction is released on every exit path, including cancellation and concurrency failures |
+| **Failure** | Fail-closed by default; fail-open requires a failure handler, which also receives the records if the commit itself fails; an exception from the handler is logged (Critical, event 1107) and never turns a committed save into a failed one. The transaction is released on every exit path, including cancellation and concurrency failures |
 | **Identity** | `ICurrentUserProvider` / `ICorrelationIdProvider` — sync, no I/O, no auth-mechanism assumed. HTTP, background jobs, console apps and tests all covered ([docs/IDENTITY.md](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/blob/main/docs/IDENTITY.md)) |
 | **Providers** | Any — the package's only NuGet dependency is `Microsoft.EntityFrameworkCore`. It does carry a `FrameworkReference` to `Microsoft.AspNetCore.App` for the built-in ASP.NET Core integration (see below) |
-| **Storage** | One `dbo.AuditEntries` table, UTC-guaranteed timestamps, four purpose-built indexes, over-long values fitted to their columns (never a failed write), four layers of immutability — EF refuses tracked edits, hand-made `AuditEntry` inserts and `ExecuteUpdate`/`ExecuteDelete` on audit rows; raw SQL and other clients are stopped only by the database grants in `docs/sql/audit-immutability.sql`, which production deployments must apply with a runtime login that is **not** `db_owner` (the script refuses one; a separate login applies migrations), or by an append-only ledger table |
+| **Storage** | One `dbo.AuditEntries` table, ids that sort in creation order in the database's own GUID order (so the clustered key is appended to, not scattered — see `IdGeneration`), UTC-guaranteed timestamps, four purpose-built indexes, over-long values fitted to their columns (never a failed write), four layers of immutability — EF refuses tracked edits, hand-made `AuditEntry` inserts and `ExecuteUpdate`/`ExecuteDelete` on audit rows; raw SQL and other clients are stopped only by the database grants in `docs/sql/audit-immutability.sql`, which production deployments must apply with a runtime login that is **not** `db_owner` (the script refuses one; a separate login applies migrations), or by an append-only ledger table |
 
 ## ASP.NET Core integration, included
 
@@ -190,10 +209,13 @@ implementations of both, in the `Simform.Data.Auditing.AspNetCore` namespace:
 - `ICurrentUserProvider`, backed by `HttpContext.User` — reads a configurable, ordered list of
   claim types (defaults handle both a raw JWT's `sub` and ASP.NET Core's claim-mapped
   `NameIdentifier`). Returns no user for an unauthenticated request rather than inventing one.
-- `ICorrelationIdProvider`, backed by an inbound/outbound correlation header
-  (`X-Correlation-ID` by default), falling back to `Activity.Current`'s W3C trace id and then to a
-  generated id. `CorrelationIdMiddleware` resolves it once per request and echoes it on the
-  response.
+- `ICorrelationIdProvider`, backed by `Activity.Current`'s W3C trace id (which ASP.NET Core
+  continues from an inbound `traceparent`), then the request's trace identifier, then a generated
+  id. `CorrelationIdMiddleware` resolves it once per request and echoes it on the response header
+  (`X-Correlation-ID` by default). An inbound correlation header is **not** adopted by default — a
+  client could otherwise file its changes under another request's id; set
+  `TrustInboundCorrelationHeader = true` only behind a gateway that sets the header and strips it
+  from client requests.
 
 Steps 2 and 4 above (`AddDataAuditingForAspNetCore(...)` and `app.UseCorrelationId()`) wire both
 in.
@@ -211,7 +233,33 @@ shared framework at restore time (the `FrameworkReference` is unconditional in t
 only the core auditing pipeline actually runs — the `Microsoft.EntityFrameworkCore` dependency is
 the only package weight it adds.
 
-## Known limitation: set-based operations
+## Known limitations
+
+### Database-side cascade deletes
+
+**Rows the database deletes by cascade are not audited.** EF Core's default for a required
+relationship is `DeleteBehavior.Cascade`. Deleting a principal whose dependents are not loaded sends
+one `DELETE` for the principal; the database removes the dependents itself, EF never tracks them, and
+only the principal gets a record. Like the set-based operations below, this is inherent to auditing
+through the change tracker.
+
+When the dependents' removal must be audited, let EF delete them so that they pass through
+`SaveChanges`:
+
+```csharp
+modelBuilder.Entity<Order>()
+    .HasMany(o => o.Lines).WithOne(l => l.Order)
+    .OnDelete(DeleteBehavior.ClientCascade);     // the database no longer cascades
+
+db.Orders.Remove(await db.Orders.Include(o => o.Lines).SingleAsync(o => o.Id == id));
+await db.SaveChangesAsync();                     // one Deleted record per line, plus the order
+```
+
+`ClientCascade` makes loading the dependents mandatory: deleting a principal whose dependents are
+not loaded then fails on the foreign key instead of silently removing unaudited rows.
+`AuditCompletenessTests` covers both behaviours.
+
+### Set-based operations
 
 **`ExecuteUpdate`, `ExecuteDelete` and raw SQL cannot be audited by a `SaveChangesInterceptor`.**
 They never touch the change tracker and never call `SaveChanges`. This is inherent to the EF Core
@@ -241,6 +289,11 @@ the row did not hold or attribute another session's change to the caller. A chan
 an owned or complex part is covered when the entity has a concurrency token (a `rowversion` is the
 simplest). A targeted row with unsaved in-memory edits is refused, so old values always come from
 the database. Set `AuditOptions.BulkOperationMaxRows` to cap how many rows one call may affect.
+An `ExecuteUpdate` whose setters change a key property is rolled back with an
+`InvalidOperationException`: the rows could not be re-read under their old keys, so they could not
+be audited — change keys through `SaveChanges` instead. The source query may be `AsNoTracking()`;
+rows are loaded with tracking regardless, because shadow properties (foreign keys, timestamps) only
+have values on tracked entities.
 
 That is the honest price of auditing a set-based operation, and it is measurable: on SQLite,
 deleting 100,000 rows took about 15 s audited against about 0.2 s unaudited on the author's machine,
@@ -304,6 +357,7 @@ Quick option reference:
 | `SensitiveBehavior` | `Mask` | `Mask` keeps the property with its value replaced by `MaskText` (`"***"`); `Omit` drops the property entirely. |
 | `MaxValueLength` | `8192` | Longest captured value; longer strings and byte arrays are truncated with a marker (byte arrays also record their original length), never splitting a surrogate pair. At least `AuditOptions.MinimumMaxValueLength` (16). |
 | `BulkOperationMaxRows` | `null` | Most rows one `AuditedBulkOperations` call may affect; over it, the call throws before changing anything. `null` = no limit. Must be greater than zero when set. |
+| `IdGeneration` | `Automatic` | How `AuditEntry.Id` is generated. `Automatic` picks `SqlServerSequential` on the SQL Server provider — SQL Server sorts a `uniqueidentifier` by its last six bytes first, so a plain version 7 GUID fragmented the clustered key to 99% in testing — and `Version7` (RFC 9562, with a counter so ids within one millisecond still increase) everywhere else. Either way ids sort in creation order. |
 
 Options are validated at startup (`ValidateOnStart`): `MaxValueLength` below 16, a non-positive `BulkOperationMaxRows`, a null `MaskText` or
 name list, an undefined enum value, or — for the ASP.NET Core options — an empty `CorrelationHeader`
@@ -324,7 +378,7 @@ test suite, packing and publishing a new version — rather than just consuming 
 |---|---|---|
 | [nuget/Simform.Data.Auditing/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/nuget/Simform.Data.Auditing) | The whole package. Core auditing (EF Core + one `PackageReference`, no provider package, no `.Relational`) plus built-in ASP.NET Core integration under the `Simform.Data.Auditing.AspNetCore` namespace, via `FrameworkReference` so it adds no extra NuGet dependencies. Was two packages through `1.0.0`; merged into one at `2.0.0` — see [docs/IMPLEMENTATION-NOTES.md](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/blob/main/docs/IMPLEMENTATION-NOTES.md) §12 for the trade-off. | yes |
 | [Demo/Simform.Data.Auditing.ExternalDemo.Api/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/Demo/Simform.Data.Auditing.ExternalDemo.Api) | A **separate solution**, consuming the package as an ordinary NuGet `PackageReference` from a local feed — proves the packed `.nupkg` is actually installable. Department/Employee HR API, MVC controllers, Swagger. | no |
-| [tests/Simform.Data.Auditing.Tests/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/tests/Simform.Data.Auditing.Tests) | 262 tests: 242 behavioural on SQLite in-memory (proves the core has no SQL Server coupling) + 20 integration tests re-run against real SQL Server (LocalDB by default; set `SIMFORM_AUDITING_TEST_SQLSERVER` to another instance name for Windows authentication, or to a full connection string without a database name for SQL authentication). | no |
+| [tests/Simform.Data.Auditing.Tests/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/tests/Simform.Data.Auditing.Tests) | 284 tests: 263 behavioural on SQLite in-memory (proves the core has no SQL Server coupling) + 21 integration tests re-run against real SQL Server (LocalDB by default; set `SIMFORM_AUDITING_TEST_SQLSERVER` to another instance name for Windows authentication, or to a full connection string without a database name for SQL authentication). | no |
 
 `samples/Simform.Data.Auditing.Demo.Api/` — the in-repo, `ProjectReference`-based demo that exercised
 each hard case individually (composite keys, owned types, sensitive properties, bulk operations) —
@@ -335,8 +389,8 @@ see [docs/IMPLEMENTATION-NOTES.md](https://github.com/dotnet-simformsolutions/Au
 
 ```bash
 dotnet build                         # 0 warnings, 0 errors
-dotnet test                          # 262 passing (with no SQL Server reachable: 242 pass, 20 skip cleanly)
-dotnet pack -c Release -o artifacts  # Simform.Data.Auditing.3.1.0.nupkg/.snupkg
+dotnet test                          # 284 passing (with no SQL Server reachable: 263 pass, 21 skip cleanly)
+dotnet pack -c Release -o artifacts  # Simform.Data.Auditing.4.0.0.nupkg/.snupkg
 
 # External-consumer demo — a separate solution; see Demo/.../README.md
 dotnet pack -c Release -o artifacts               # produces the packages the demo restores

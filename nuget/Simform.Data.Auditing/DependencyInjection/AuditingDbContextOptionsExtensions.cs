@@ -38,6 +38,10 @@ public static class AuditingDbContextOptionsExtensions
     /// fail) and every provider it holds must be marked <see cref="AuditScopeIndependentAttribute"/>,
     /// as all of the package's own providers are; otherwise an
     /// <see cref="AuditingConfigurationException"/> is thrown here, before any save.</para>
+    /// <para>Call this <b>after</b> adding any other <c>SaveChanges</c> interceptors: the auditing
+    /// interceptor must run last, and a save on a context where another <c>SaveChanges</c>
+    /// interceptor follows it throws <see cref="AuditingConfigurationException"/>. Command,
+    /// connection and transaction interceptors may be added in any order.</para>
     /// </remarks>
     public static DbContextOptionsBuilder AddDataAuditing(
         this DbContextOptionsBuilder builder,
@@ -62,10 +66,13 @@ public static class AuditingDbContextOptionsExtensions
             interceptor = serviceProvider.GetRequiredService<AuditSaveChangesInterceptor>();
         }
 
+        // Order matters: the auditing interceptor opens its transaction in SavingChanges, so it must be
+        // the last SaveChanges interceptor (see AuditSaveChangesInterceptor.EnsureRunsLast). The
+        // immutability guard, which throws in SavingChanges, therefore runs before it.
         return builder.AddInterceptors(
-            interceptor,
             serviceProvider.GetRequiredService<AuditImmutabilityInterceptor>(),
-            AuditSetBasedWriteGuard.Instance);
+            AuditSetBasedWriteGuard.Instance,
+            interceptor);
     }
 
     /// <summary>Former name of <see cref="AddDataAuditing(DbContextOptionsBuilder, IServiceProvider)"/>.</summary>

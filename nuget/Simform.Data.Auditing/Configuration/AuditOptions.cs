@@ -69,6 +69,18 @@ public sealed class AuditOptions
     public int? BulkOperationMaxRows { get; set; }
 
     /// <summary>
+    /// How <see cref="AuditEntry.Id"/> values are generated. Defaults to
+    /// <see cref="AuditIdGeneration.Automatic"/>.
+    /// </summary>
+    /// <remarks>
+    /// Every scheme produces ids that increase in the order the records are created, within one
+    /// process, in the order the target database sorts them, so inserts append to a clustered primary
+    /// key instead of scattering across it. Databases disagree on how they sort a GUID, which is why
+    /// there is more than one scheme. See <see cref="AuditIdGeneration"/>.
+    /// </remarks>
+    public AuditIdGeneration IdGeneration { get; set; } = AuditIdGeneration.Automatic;
+
+    /// <summary>
     /// Names treated as sensitive, matched by word and case-insensitively. Pre-populated with
     /// <see cref="AuditingDefaults.CommonSensitivePropertyNames"/>.
     /// </summary>

@@ -13,7 +13,7 @@ public sealed class AuditEntry
     /// <summary>The version of the record format that this instance was written with.</summary>
     public const int CurrentSchemaVersion = 1;
 
-    /// <summary>Primary key. A version 7 GUID, so inserts stay roughly sequential.</summary>
+    /// <summary>Primary key. Increases in creation order in the database's GUID sort order (<see cref="AuditOptions.IdGeneration"/>), so inserts append to the clustered index.</summary>
     public Guid Id { get; init; }
 
     /// <summary>When the change was saved, in UTC. Resolved once per batch from <see cref="TimeProvider"/>.</summary>

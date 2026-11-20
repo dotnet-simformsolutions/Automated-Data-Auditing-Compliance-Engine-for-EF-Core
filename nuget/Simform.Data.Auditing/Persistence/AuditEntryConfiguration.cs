@@ -45,8 +45,8 @@ public class AuditEntryConfiguration(AuditStorageOptions? options = null) : IEnt
 
         builder.HasKey(e => e.Id);
 
-        // Version 7 GUIDs are generated in application code and are time-ordered, so inserts stay
-        // roughly sequential and the database must not overwrite the value.
+        // Ids are generated in application code, sequential in the provider's GUID order (see
+        // AuditOptions.IdGeneration), so inserts append and the database must not overwrite the value.
         builder.Property(e => e.Id)
             .ValueGeneratedNever();
 

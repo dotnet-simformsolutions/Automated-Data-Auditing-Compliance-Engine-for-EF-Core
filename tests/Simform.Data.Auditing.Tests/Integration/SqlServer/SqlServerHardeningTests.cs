@@ -31,6 +31,33 @@ public sealed class SqlServerHardeningTests
     }
 
     [SqlServerFact]
+    public async Task Audit_ids_sort_in_creation_order_so_inserts_append_to_the_clustered_key()
+    {
+        // SQL Server compares a uniqueidentifier by bytes 10-15 first. A version 7 GUID is random
+        // there: ORDER BY Id matched insertion order for 0 of 3,000 rows and the clustered primary
+        // key was 99% fragmented. The SQL Server scheme puts the sequence where SQL Server looks.
+        await using var host = await SqlServerAuditingTestHost.CreateAsync();
+        var labels = Enumerable.Range(0, 200).Select(i => $"seq-{i:D3}").ToList();
+
+        foreach (var label in labels)
+        {
+            await host.InScopeAsync(async db =>
+            {
+                db.Gadgets.Add(new Gadget { Id = Guid.CreateVersion7(), Label = label });
+                await db.SaveChangesAsync();
+            });
+        }
+
+        var byId = await host.InScopeAsync(db => db.Set<AuditEntry>()
+            .Where(a => a.CorrelationId == host.CorrelationId)
+            .OrderBy(a => a.Id)
+            .Select(a => a.NewValues)
+            .ToListAsync());
+
+        byId.Select(values => SnapshotJson.StringOrNull(values, "Label")).ShouldBe(labels);
+    }
+
+    [SqlServerFact]
     public async Task A_composite_key_wider_than_EntityId_commits_with_its_audit_record()
     {
         await using var host = await SqlServerAuditingTestHost.CreateAsync();

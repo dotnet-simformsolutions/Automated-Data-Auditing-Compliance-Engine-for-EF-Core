@@ -60,7 +60,13 @@ modelBuilder.ApplyAuditingConfiguration(configure: audit => audit.ToTable("Audit
 ```csharp
 builder.Services.AddDataAuditingForAspNetCore(
     configureAuditing: o => o.SourceName = "Simform.Data.Auditing.ExternalDemo.Api",
-    configureAspNetCore: o => o.CorrelationHeader = "X-Correlation-ID");
+    configureAspNetCore: o =>
+    {
+        o.CorrelationHeader = "X-Correlation-ID";
+        // Client-chosen correlation ids are ignored by default; the walkthrough below relies on
+        // them, so they are trusted in Development only.
+        o.TrustInboundCorrelationHeader = builder.Environment.IsDevelopment();
+    });
 
 // Development/test current-user provider — see Providers/DevelopmentCurrentUserProvider.cs
 builder.Services.AddHttpContextAccessor();

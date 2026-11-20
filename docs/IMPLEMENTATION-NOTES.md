@@ -861,3 +861,32 @@ it (3.2.0 suggested — new options, more masking by default) is a release decis
   the test-only Data Protection package).
 
 Tests: 262 (242 SQLite + 20 SQL Server), all passing against SQL Server 2022.
+
+## 20. 4.0.0 — review fixes (2026-11-20)
+
+Response to `review/Simform.Data.Auditing_Review_2026-11-20.html`. Every finding was reproduced
+before it was fixed, and each has a regression test (most in `Integration/AuditCompletenessTests.cs`).
+Versioned **4.0.0** in `nuget/Directory.Build.props` (not yet published), together with the §19 changes. Major, by the
+same rule as 3.0.0: this version changes defaults
+(`TrustInboundCorrelationHeader` is now `false`; another `SaveChanges` interceptor registered after
+auditing is now refused; on SQL Server, ids are no longer version 7 GUIDs), which alter what existing
+consumers see.
+
+| ID | Finding | Fix | Regression test |
+|---|---|---|---|
+| DAU-001 | Primitive collections recorded as the CLR type name | `AuditJsonSerializer` writes any non-string `IEnumerable` as a JSON array, element by element (same truncation and non-finite handling), at most `MaxValueLength` elements plus a `…[truncated](N items)` marker, nesting capped at 8. The `ToString()` fallback now tolerates any exception from user code (marker instead of a failed save). | `Primitive_collections_are_recorded_as_arrays_with_their_old_and_new_elements`, `A_collection_longer_than_MaxValueLength_is_cut_and_says_how_long_it_was`, `A_value_whose_ToString_throws_is_marked_and_never_fails_the_save` |
+| DAU-002 | A later `SavingChanges` interceptor that throws left the audit transaction open | The package registers its immutability guard *before* the audit interceptor. The audit interceptor checks on every save that no `ISaveChangesInterceptor` follows it and throws `AuditingConfigurationException` naming them otherwise. A stale transaction found by the backstop is now logged (Warning 1108) instead of silently rolled back. | `A_SaveChanges_interceptor_registered_after_auditing_is_refused_before_a_transaction_opens`, `An_earlier_interceptor_that_throws_leaves_no_transaction_and_later_work_is_kept`, `A_refused_edit_of_an_audit_record_leaves_no_transaction_open`, `Command_interceptors_may_still_be_added_after_auditing` |
+| DAU-003 | Key-changing bulk update committed with no records | A row the refresh cannot find under its old key now rolls the whole operation back with `InvalidOperationException` (EF 10's `UpdateSettersBuilder` exposes no setter list, so this is detected after the write, inside the transaction). | `An_audited_bulk_update_that_changes_a_key_is_rolled_back` |
+| DAU-004 | v7 GUID key 99% fragmented on SQL Server; docs claimed otherwise | New `AuditOptions.IdGeneration` (`Automatic` default): SQL Server-sequential ids (EF Core's `SequentialGuidValueGenerator` layout) on the SQL Server provider, monotonic RFC 9562 v7 ids (12-bit counter) elsewhere. Docs corrected. Re-measured with the review's probe (3,000 audited single-row saves, SQL Server 2022): clustered PK fragmentation 99.0% → **1.0%**, leaf pages 207 → 104, `ORDER BY Id` in insertion order for 0/3,000 → **3,000/3,000** rows. | `Version7_ids_increase_even_within_one_millisecond`, `SqlServer_sequential_ids_increase_in_SQL_Server_sort_order`, `The_id_scheme_follows_the_provider_unless_configured`, `Records_sort_by_Id_in_the_order_they_were_written`, SQL Server: `Audit_ids_sort_in_creation_order_so_inserts_append_to_the_clustered_key` |
+| DAU-005 | A throwing failure handler failed a committed save | Every handler call is guarded; the exception is logged at Critical (event 1107) and swallowed; `CancellationToken.None` is passed. | `A_throwing_failure_handler_never_fails_a_committed_save` (sync and async) |
+| DAU-006 | Database cascade deletes unaudited and undocumented | README "Known limitations → Database-side cascade deletes" with the `ClientCascade` + `Include` remedy. | `Rows_removed_by_a_database_cascade_are_not_audited_which_is_the_documented_limit`, `Client_cascade_with_loaded_dependents_audits_every_removed_row` |
+| DAU-007 | A suppressed save still produced records | `SavingChanges` skips capture when an earlier interceptor already supplied the result; a later one is refused by the DAU-002 check. | `A_save_suppressed_by_an_earlier_interceptor_writes_no_audit_record` |
+| DAU-008 | `AsNoTracking()` bulk source with a shadow FK → false concurrency error | `LoadAsync` loads with `AsTracking()`, keeping the caller's filters. | `An_audited_bulk_delete_over_an_AsNoTracking_query_with_a_shadow_key_succeeds` |
+| DAU-009 | Flaky `SharedOptionsTests` (ordered by v7 id) | Fixed at the cause: ids are now monotonic within a process, so `OrderBy(Id)` is deterministic. | `SharedOptionsTests`, 200 consecutive runs green |
+| DAU-010 | Inbound correlation header trusted by default | `AspNetCoreAuditOptions.TrustInboundCorrelationHeader` now defaults to `false`; ASP.NET Core still continues an inbound `traceparent`. Tests that exercise the header opt in explicitly. | `An_untrusted_inbound_correlation_header_is_not_adopted` |
+
+Not changed, deliberately: the opt-in `Json.ValueSerializerOptions` path still lets a fault in a
+caller-supplied converter follow the failure mode (it is the caller's code, and hiding it would hide
+a bug); `ValueEdgeCaseTests` now uses such a converter to exercise record-building faults. NuGet
+lock files were not enabled: CI deliberately also builds against the newest EF Core 10.0.x, which a
+locked restore would refuse.

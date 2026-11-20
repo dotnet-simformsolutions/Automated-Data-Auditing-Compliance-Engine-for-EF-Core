@@ -23,7 +23,7 @@ public sealed class HttpContextCorrelationIdProviderTests
     [Fact]
     public void An_oversized_header_is_rejected_and_the_chain_falls_through()
     {
-        var options = new AspNetCoreAuditOptions { MaxCorrelationIdLength = 16 };
+        var options = new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true, MaxCorrelationIdLength = 16 };
         var context = new DefaultHttpContext();
         context.Request.Headers["X-Correlation-ID"] = new string('a', 17);
 
@@ -76,7 +76,7 @@ public sealed class HttpContextCorrelationIdProviderTests
     [Fact]
     public void With_no_request_at_all_a_value_is_still_generated()
     {
-        var id = HttpContextCorrelationIdProvider.Resolve(httpContext: null, new AspNetCoreAuditOptions());
+        var id = HttpContextCorrelationIdProvider.Resolve(httpContext: null, new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true });
 
         id.ShouldNotBeNullOrWhiteSpace();
         Should.NotThrow(() => Guid.ParseExact(id, "D"));
@@ -85,7 +85,7 @@ public sealed class HttpContextCorrelationIdProviderTests
     [Fact]
     public void The_configured_header_name_is_honoured()
     {
-        var options = new AspNetCoreAuditOptions { CorrelationHeader = "X-My-Trace" };
+        var options = new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true, CorrelationHeader = "X-My-Trace" };
         var context = new DefaultHttpContext();
         context.Request.Headers["X-My-Trace"] = "custom-header-value";
         context.Request.Headers["X-Correlation-ID"] = "should-be-ignored";
@@ -105,7 +105,7 @@ public sealed class HttpContextCorrelationIdProviderTests
         context.Request.Headers["X-Correlation-ID"] = "would-otherwise-win";
 
         var provider = new HttpContextCorrelationIdProvider(
-            new HttpContextAccessor { HttpContext = context }, Options.Create(new AspNetCoreAuditOptions()));
+            new HttpContextAccessor { HttpContext = context }, Options.Create(new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true }));
 
         provider.GetCorrelationId().ShouldBe("stashed-by-middleware");
     }
@@ -117,11 +117,11 @@ public sealed class HttpContextCorrelationIdProviderTests
         context.Request.Headers["X-Correlation-ID"] = "from-header";
 
         var provider = new HttpContextCorrelationIdProvider(
-            new HttpContextAccessor { HttpContext = context }, Options.Create(new AspNetCoreAuditOptions()));
+            new HttpContextAccessor { HttpContext = context }, Options.Create(new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true }));
 
         provider.GetCorrelationId().ShouldBe("from-header");
     }
 
     private static string Resolve(HttpContext context) =>
-        HttpContextCorrelationIdProvider.Resolve(context, new AspNetCoreAuditOptions());
+        HttpContextCorrelationIdProvider.Resolve(context, new AspNetCoreAuditOptions { TrustInboundCorrelationHeader = true });
 }

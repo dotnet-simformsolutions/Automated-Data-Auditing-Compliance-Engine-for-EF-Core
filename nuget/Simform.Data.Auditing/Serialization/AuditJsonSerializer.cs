@@ -178,13 +178,15 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
     /// <param name="maxValueLength">The truncation limit for strings and byte arrays.</param>
     /// <param name="valueSerializerOptions">
     /// Options for serializing types the fast path does not handle. <see langword="null"/> keeps the
-    /// safe invariant <c>ToString()</c> rendering.
+    /// safe invariant <c>ToString()</c> rendering (collections are written as JSON arrays either way).
     /// </param>
+    /// <param name="depth">Collection nesting depth of <paramref name="value"/>; 0 for a property value.</param>
     internal static void WriteValue(
         Utf8JsonWriter writer,
         object? value,
         int maxValueLength,
-        JsonSerializerOptions? valueSerializerOptions = null)
+        JsonSerializerOptions? valueSerializerOptions = null,
+        int depth = 0)
     {
         switch (value)
         {
@@ -259,7 +261,7 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
                 writer.WriteStringValue(e.ToString());
                 break;
             default:
-                WriteFallback(writer, value, maxValueLength, valueSerializerOptions);
+                WriteFallback(writer, value, maxValueLength, valueSerializerOptions, depth);
                 break;
         }
     }
@@ -271,7 +273,8 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
         Utf8JsonWriter writer,
         object value,
         int maxValueLength,
-        JsonSerializerOptions? valueSerializerOptions)
+        JsonSerializerOptions? valueSerializerOptions,
+        int depth)
     {
         if (valueSerializerOptions is not null)
         {
@@ -289,21 +292,94 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
             }
         }
 
+        // Primitive collections (List<string>, int[], ...) are first-class EF Core properties. They
+        // do not override ToString(), so without this they would be recorded as their type name.
+        if (value is System.Collections.IEnumerable items)
+        {
+            WriteCollection(writer, items, maxValueLength, valueSerializerOptions, depth);
+            return;
+        }
+
         // Value converters and custom CLR types land here. Rendering via the invariant formatter
         // keeps the output stable and avoids dragging an arbitrary object graph into the log.
+        string? text;
         try
         {
-            var text = value is IFormattable formattable
+            text = value is IFormattable formattable
                 ? formattable.ToString(null, CultureInfo.InvariantCulture)
                 : value.ToString();
-
-            writer.WriteStringValue(Truncate(text ?? string.Empty, maxValueLength));
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException)
+#pragma warning disable CA1031 // Any exception from arbitrary user code must not fail the save.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
         {
-            // One awkward property must not cost the whole audit record.
-            writer.WriteStringValue(AuditValueMarkers.SerializationFailed.Text);
+            // One awkward property must not cost the whole audit record — or, fail-closed, the
+            // business write it describes.
+            text = null;
         }
+
+        writer.WriteStringValue(text is null
+            ? AuditValueMarkers.SerializationFailed.Text
+            : Truncate(text, maxValueLength));
+    }
+
+    /// <summary>Deepest collection nesting written before a value is marked unserializable.</summary>
+    private const int MaxCollectionDepth = 8;
+
+    private static void WriteCollection(
+        Utf8JsonWriter writer,
+        System.Collections.IEnumerable items,
+        int maxValueLength,
+        JsonSerializerOptions? valueSerializerOptions,
+        int depth)
+    {
+        // Enumerated in full before anything is written, so a collection that throws part-way
+        // cannot leave a half-written array behind. Only the first maxValueLength elements are
+        // kept; the rest are counted, so a cut collection says how long it really was.
+        List<object?>? kept = null;
+        var total = 0;
+        try
+        {
+            if (depth < MaxCollectionDepth)
+            {
+                kept = [];
+                foreach (var item in items)
+                {
+                    if (total < maxValueLength)
+                    {
+                        kept.Add(item);
+                    }
+
+                    total++;
+                }
+            }
+        }
+#pragma warning disable CA1031 // Any exception from arbitrary user code must not fail the save.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            kept = null;
+        }
+
+        if (kept is null)
+        {
+            writer.WriteStringValue(AuditValueMarkers.SerializationFailed.Text);
+            return;
+        }
+
+        writer.WriteStartArray();
+        foreach (var item in kept)
+        {
+            WriteValue(writer, item, maxValueLength, valueSerializerOptions, depth + 1);
+        }
+
+        if (total > kept.Count)
+        {
+            writer.WriteStringValue(string.Concat(
+                TruncationMarker, "(", total.ToString(CultureInfo.InvariantCulture), " items)"));
+        }
+
+        writer.WriteEndArray();
     }
 
     private static string Truncate(string value, int maxLength)

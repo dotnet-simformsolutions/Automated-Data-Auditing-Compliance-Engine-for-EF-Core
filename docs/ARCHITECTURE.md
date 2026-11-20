@@ -130,7 +130,7 @@ public enum AuditAction : byte { Added = 1, Modified = 2, Deleted = 3 }
 
 public sealed class AuditEntry            // immutable: init-only, no public setters
 {
-    public Guid Id { get; init; }                      // GUID v7 — time-ordered, index-friendly
+    public Guid Id { get; init; }                      // sequential GUID in the database's sort order (built: AuditOptions.IdGeneration)
     public DateTimeOffset OccurredAtUtc { get; init; }
     public string? UserId { get; init; }
     public string? UserName { get; init; }
@@ -317,7 +317,7 @@ HTTP request
 ```sql
 CREATE TABLE dbo.AuditRecords
 (
-    Id              UNIQUEIDENTIFIER  NOT NULL,     -- GUID v7: time-ordered, low fragmentation
+    Id              UNIQUEIDENTIFIER  NOT NULL,     -- sequential in SQL Server order (built: IdGeneration.SqlServerSequential; plain v7 fragments)
     OccurredAtUtc   DATETIMEOFFSET(7) NOT NULL,
     UserId          NVARCHAR(128)     NULL,
     UserName        NVARCHAR(256)     NULL,

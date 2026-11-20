@@ -143,7 +143,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
     {
         ArgumentNullException.ThrowIfNull(eventData);
 
-        if (TryBeginCapture(eventData.Context, out var context, out var buffer))
+        if (TryBeginCapture(eventData.Context, result.HasResult, out var context, out var buffer))
         {
             try
             {
@@ -167,7 +167,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
     {
         ArgumentNullException.ThrowIfNull(eventData);
 
-        if (TryBeginCapture(eventData.Context, out var context, out var buffer))
+        if (TryBeginCapture(eventData.Context, result.HasResult, out var context, out var buffer))
         {
             try
             {
@@ -236,14 +236,14 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 // The commit outcome is unknown — a dropped connection can fail a commit that the
                 // server completed — so the records go to the handler rather than nowhere.
                 LogCommitFailedOpen(_logger, records.Count, ex);
-                _failureHandler!.OnAuditFailed(records, ex);
+                InvokeFailureHandler(records, ex, buffer.CorrelationId);
                 throw;
             }
 
             if (writeFailure is not null)
             {
                 LogFailedOpen(_logger, records.Count, writeFailure);
-                _failureHandler!.OnAuditFailed(records, writeFailure);
+                InvokeFailureHandler(records, writeFailure, buffer.CorrelationId);
             }
             else if (records.Count > 0)
             {
@@ -324,7 +324,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 // The commit outcome is unknown — a dropped connection can fail a commit that the
                 // server completed — so the records go to the handler rather than nowhere.
                 LogCommitFailedOpen(_logger, records.Count, ex);
-                await _failureHandler!.OnAuditFailedAsync(records, ex, CancellationToken.None).ConfigureAwait(false);
+                await InvokeFailureHandlerAsync(records, ex, buffer.CorrelationId).ConfigureAwait(false);
                 throw;
             }
 
@@ -333,7 +333,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 // Fail-open must not take the business write down with the audit write, so the
                 // transaction was committed above rather than rolled back.
                 LogFailedOpen(_logger, records.Count, writeFailure);
-                await _failureHandler!.OnAuditFailedAsync(records, writeFailure, cancellationToken).ConfigureAwait(false);
+                await InvokeFailureHandlerAsync(records, writeFailure, buffer.CorrelationId).ConfigureAwait(false);
             }
             else if (records.Count > 0)
             {
@@ -470,6 +470,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
     private bool TryBeginCapture(
         DbContext? context,
+        bool saveAlreadySuppressed,
         [NotNullWhen(true)] out DbContext? resolvedContext,
         [NotNullWhen(true)] out AuditCaptureBuffer? buffer)
     {
@@ -483,8 +484,10 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
         // A buffer still registered here belongs to an earlier save whose completion was never
         // reported. Its transaction must not be inherited by this save as if the caller owned it.
+        // EnsureRunsLast below prevents the known way to get here, so say so if it happens anyway.
         if (TryTakeBuffer(context, out var stale))
         {
+            LogStaleTransactionReleased(_logger, context.GetType().Name);
             Abandon(context, stale);
         }
 
@@ -492,6 +495,15 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         {
             return false;
         }
+
+        // An earlier interceptor has already supplied the result, so EF will not save anything.
+        // Capturing would produce records for changes that never reach the database.
+        if (saveAlreadySuppressed)
+        {
+            return false;
+        }
+
+        EnsureRunsLast(context);
 
         if (AuditSuppressionScope.IsSuppressed)
         {
@@ -890,6 +902,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         var limits = AuditColumnLimits.For(context.Model);
         var batch = AuditColumnFitter.FitBatch(
             limits, buffer.User, buffer.CorrelationId, buffer.TraceId, _options.SourceName);
+        var idScheme = AuditIdGenerator.Resolve(context, _options.IdGeneration);
 
         foreach (var pending in buffer.Entries)
         {
@@ -930,7 +943,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
             records.Add(new AuditEntry
             {
-                Id = Guid.CreateVersion7(),
+                Id = AuditIdGenerator.NewId(idScheme),
                 TimestampUtc = buffer.Timestamp,
                 UserId = batch.UserId,
                 UserName = batch.UserName,
@@ -963,6 +976,77 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
     // ---------------------------------------------------------------- failure handling
 
     private static bool ShouldHandle(Exception ex) => ex is not OperationCanceledException;
+
+    /// <summary>
+    /// Refuses a configuration where another SaveChanges interceptor runs after this one.
+    /// </summary>
+    /// <remarks>
+    /// The transaction is opened in <c>SavingChanges</c>. EF invokes the <c>SavingChanges</c>
+    /// interceptors outside the block that reports failures, so if a later one throws, neither
+    /// <c>SaveChangesFailed</c> nor the <c>DbContext.SaveChangesFailed</c> event fires and the
+    /// transaction stays open on the context: whatever the context does next runs inside it and is
+    /// rolled back when the context is disposed or saves again. A later interceptor that suppresses
+    /// the save would leave records describing changes that never happened. Both are prevented by
+    /// running last, which is checked here rather than assumed.
+    /// </remarks>
+    private void EnsureRunsLast(DbContext context)
+    {
+        var interceptors = context.GetService<IDbContextOptions>()
+            .FindExtension<CoreOptionsExtension>()?.Interceptors;
+        if (interceptors is null)
+        {
+            return;
+        }
+
+        var seenSelf = false;
+        List<string>? later = null;
+        foreach (var interceptor in interceptors)
+        {
+            if (ReferenceEquals(interceptor, this))
+            {
+                seenSelf = true;
+            }
+            else if (seenSelf && interceptor is ISaveChangesInterceptor)
+            {
+                (later ??= []).Add(interceptor.GetType().FullName ?? interceptor.GetType().Name);
+            }
+        }
+
+        if (later is not null)
+        {
+            throw new AuditingConfigurationException(
+                AuditingMessages.SaveChangesInterceptorsAfterAuditing(context.GetType(), later));
+        }
+    }
+
+    // The business write has already committed when the handler runs, so nothing it throws may
+    // reach the caller: a caller told "the save failed" for committed data retries and duplicates it.
+    // CancellationToken.None for the same reason — the caller's token cannot un-commit anything.
+#pragma warning disable CA1031 // A failure handler must never turn a committed save into a failed one.
+    private void InvokeFailureHandler(List<AuditEntry> records, Exception failure, string? correlationId)
+    {
+        try
+        {
+            _failureHandler!.OnAuditFailed(records, failure);
+        }
+        catch (Exception ex)
+        {
+            LogFailureHandlerFailed(_logger, records.Count, correlationId, ex);
+        }
+    }
+
+    private async ValueTask InvokeFailureHandlerAsync(List<AuditEntry> records, Exception failure, string? correlationId)
+    {
+        try
+        {
+            await _failureHandler!.OnAuditFailedAsync(records, failure, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogFailureHandlerFailed(_logger, records.Count, correlationId, ex);
+        }
+    }
+#pragma warning restore CA1031
 
     private bool IsFailOpenWithRecords(List<AuditEntry> records) =>
         _options.FailureMode == AuditFailureMode.FailOpen && records.Count > 0;
@@ -1114,4 +1198,19 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         Message = "Auditing was suppressed by AuditSuppressionScope for a save on {ContextType}; its "
             + "changes were not audited.")]
     private static partial void LogSaveSuppressed(ILogger logger, string contextType);
+
+    [LoggerMessage(
+        EventId = 1107,
+        Level = LogLevel.Critical,
+        Message = "The audit failure handler threw while handling {Count} audit record(s) for correlation "
+            + "{CorrelationId}. The change itself was committed (fail-open); those records are lost.")]
+    private static partial void LogFailureHandlerFailed(ILogger logger, int count, string? correlationId, Exception exception);
+
+    [LoggerMessage(
+        EventId = 1108,
+        Level = LogLevel.Warning,
+        Message = "A save on {ContextType} left an audit transaction open without reporting its outcome; "
+            + "it was rolled back before this save. Anything the context did in between was rolled back "
+            + "with it.")]
+    private static partial void LogStaleTransactionReleased(ILogger logger, string contextType);
 }

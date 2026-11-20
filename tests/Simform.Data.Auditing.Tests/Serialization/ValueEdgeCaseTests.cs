@@ -100,7 +100,11 @@ public sealed class ValueEdgeCaseTests
     {
         RecordingFailureHandler.Reset();
         await using var host = await ContextHost<EdgeContext>.CreateAsync(
-            o => o.FailureMode = AuditFailureMode.FailOpen,
+            o =>
+            {
+                o.FailureMode = AuditFailureMode.FailOpen;
+                UseFaultingConverter(o);
+            },
             b => b.WithFailureHandler<RecordingFailureHandler>());
 
         await host.InScopeAsync(db =>
@@ -118,7 +122,7 @@ public sealed class ValueEdgeCaseTests
     [Fact]
     public async Task Fail_closed_rolls_back_on_a_record_building_fault_with_an_AuditWriteException()
     {
-        await using var host = await ContextHost<EdgeContext>.CreateAsync();
+        await using var host = await ContextHost<EdgeContext>.CreateAsync(UseFaultingConverter);
 
         await host.InScopeAsync(async db =>
         {
@@ -137,7 +141,11 @@ public sealed class ValueEdgeCaseTests
     {
         RecordingFailureHandler.Reset();
         await using var host = await ContextHost<EdgeContext>.CreateAsync(
-            o => o.FailureMode = AuditFailureMode.FailOpen,
+            o =>
+            {
+                o.FailureMode = AuditFailureMode.FailOpen;
+                UseFaultingConverter(o);
+            },
             b => b.WithFailureHandler<RecordingFailureHandler>());
 
         await host.InScopeAsync(db =>
@@ -149,6 +157,49 @@ public sealed class ValueEdgeCaseTests
         (await host.InScopeAsync(db => db.Readings.CountAsync())).ShouldBe(1);
         RecordingFailureHandler.Calls.ShouldBe(1);
     }
+
+    [Theory]
+    [InlineData(AuditFailureMode.FailClosed)]
+    [InlineData(AuditFailureMode.FailOpen)]
+    public async Task A_value_whose_ToString_throws_is_marked_and_never_fails_the_save(AuditFailureMode mode)
+    {
+        RecordingFailureHandler.Reset();
+        await using var host = await ContextHost<EdgeContext>.CreateAsync(
+            o => o.FailureMode = mode,
+            b => b.WithFailureHandler<RecordingFailureHandler>());
+
+        await host.InScopeAsync(db =>
+        {
+            db.Readings.Add(new Reading { Faulty = new FaultyValue("boom") });
+            return db.SaveChangesAsync();
+        });
+
+        (await host.InScopeAsync(db => db.Readings.CountAsync())).ShouldBe(1);
+        SnapshotJson.StringOrNull((await host.GetAuditEntriesAsync()).Single().NewValues, "Faulty")
+            .ShouldBe(AuditValueMarkers.SerializationFailed.Text);
+        RecordingFailureHandler.Calls.ShouldBe(0);
+    }
+
+    // The default rendering tolerates any exception from a value's ToString(). Serialization the
+    // caller opted into (Json.ValueSerializerOptions) runs the caller's own converters, and a fault
+    // there follows the failure mode instead of being hidden, which is what the tests above rely on.
+    private static void UseFaultingConverter(AuditOptions options) =>
+        options.Json.ValueSerializerOptions = new System.Text.Json.JsonSerializerOptions
+        {
+            Converters = { new FaultingConverter() },
+        };
+}
+
+/// <summary>A caller-supplied converter that fails, to produce a fault while building a record.</summary>
+internal sealed class FaultingConverter : System.Text.Json.Serialization.JsonConverter<FaultyValue>
+{
+    public override FaultyValue Read(
+        ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+        throw new NotSupportedException();
+
+    public override void Write(
+        System.Text.Json.Utf8JsonWriter writer, FaultyValue value, System.Text.Json.JsonSerializerOptions options) =>
+        throw new ArgumentException("rendering failed");
 }
 
 internal sealed class Reading

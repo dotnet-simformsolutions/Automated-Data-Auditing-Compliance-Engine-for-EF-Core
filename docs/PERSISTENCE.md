@@ -12,7 +12,7 @@ One table, `dbo.AuditEntries`, mapped from `AuditEntry` by
 
 | Column | Type (SQL Server) | Null | Why this shape |
 |---|---|---|---|
-| `Id` | `uniqueidentifier` | no | Primary key. A **version 7 GUID**, generated in application code. Time-ordered, so inserts stay roughly sequential and the clustered index does not fragment the way random GUIDs do — while staying globally unique, so entries can be written from several services without coordination. |
+| `Id` | `uniqueidentifier` | no | Primary key, generated in application code (`AuditOptions.IdGeneration`). Ids increase in creation order **in the database's own GUID sort order** — a SQL Server-sequential layout on SQL Server, a monotonic RFC 9562 version 7 GUID elsewhere — so inserts append to the clustered index instead of fragmenting it (see §9), while staying globally unique, so entries can be written from several services without coordination. |
 | `TimestampUtc` | `datetimeoffset(7)` | no | **Always UTC**, enforced by a value converter, not by convention (§2). |
 | `UserId` | `nvarchar(128)` | yes | Nullable on purpose: an unauthenticated or system change records no user rather than a fabricated one. |
 | `UserName` | `nvarchar(256)` | yes | A display name captured at the time of the change, so the trail stays readable after a rename. |
@@ -186,18 +186,21 @@ gives up single-transaction atomicity (§6) unless you accept a distributed tran
 ## 5. Correlation
 
 `ICorrelationIdProvider` is called **once per `SaveChanges`**, and every entry in that batch shares
-the value. Under ASP.NET Core the chain is: inbound `X-Correlation-ID` header → `Activity.Current`
-trace id → `HttpContext.TraceIdentifier` → a generated version 7 GUID.
+the value. Under ASP.NET Core the chain is: `Activity.Current` trace id → `HttpContext.TraceIdentifier`
+→ a generated version 7 GUID, with the inbound `X-Correlation-ID` header first in line only when
+`TrustInboundCorrelationHeader` is `true` (default `false`).
 
 One request that calls `SaveChanges` three times produces three batches sharing one correlation id,
 which is the grouping you want: `WHERE CorrelationId = @id` returns everything that request changed,
 across every entity type, in one query — served by `IX_AuditEntries_Correlation`.
 
-The inbound header is attacker-controlled, so it is length- and character-checked before being
-stored. A caller sending rubbish gets a generated id instead of injecting it into an indexed column
-and into logs. A well-formed value is still caller-chosen, so a caller can reuse another request's
-id and appear in its correlation group: correlation is a convenience key, not an integrity control.
-On an internet-facing edge set `AspNetCoreAuditOptions.TrustInboundCorrelationHeader = false`.
+The inbound header is attacker-controlled, which is why it is ignored by default: a well-formed value
+is still caller-chosen, so a caller could reuse another request's id and appear in its correlation
+group. ASP.NET Core already continues an inbound W3C `traceparent` into `Activity.Current`, so
+correlation across services works without trusting the header. Behind a gateway that sets the header
+and strips it from client requests, set `AspNetCoreAuditOptions.TrustInboundCorrelationHeader = true`;
+the value is then length- and character-checked before being stored, so a caller sending rubbish gets
+a generated id instead of injecting it into an indexed column and into logs.
 
 ---
 
@@ -323,6 +326,13 @@ implementation runs `OnAuditFailedAsync` on the thread pool and waits, so a hand
 without `ConfigureAwait(false)` cannot deadlock a caller with a `SynchronizationContext` (WPF,
 WinForms, classic ASP.NET). Override it when the handler has a genuinely synchronous path.
 
+**An exception from the handler never reaches the caller.** The business write has already
+committed when the handler runs; telling the caller "the save failed" for committed data invites a
+retry that duplicates it. The handler's exception is logged instead — `Critical`, event id 1107,
+with the record count and correlation id but not the record contents — and the save returns
+normally. The handler is called with `CancellationToken.None` for the same reason: the caller's
+token cannot un-commit anything. Alert on event 1107; it means records were lost.
+
 `FailOpen` **requires** a registered `IAuditFailureHandler`; the pipeline refuses to start without
 one. Choosing to keep serving requests when the audit store is unavailable is a legitimate
 engineering trade-off. Choosing to lose the records quietly is not, so they must have somewhere to
@@ -368,8 +378,15 @@ Four indexes, one per question the trail is actually asked.
 | `IX_AuditEntries_Correlation` | `CorrelationId` | "What did this request change?" |
 | `IX_AuditEntries_Timestamp` | `TimestampUtc` | Retention sweeps, partition switching, time-range reporting. |
 
-The clustered primary key on a version 7 GUID keeps inserts appending rather than scattering, which
-matters because this table is write-heavy and read-rarely.
+The clustered primary key keeps inserts appending rather than scattering, which matters because this
+table is write-heavy and read-rarely — but only because the ids increase **in the database's own GUID
+order**, which differs between databases. SQL Server sorts a `uniqueidentifier` by bytes 10-15
+first; those bytes are random in a version 7 GUID, and in testing a clustered key on version 7 ids
+was 99% fragmented after 3,000 inserts, with `ORDER BY Id` matching insertion order for none of
+them. `AuditOptions.IdGeneration = Automatic` (the default) therefore uses a SQL Server-sequential
+layout on the SQL Server provider (the same one EF Core's `SequentialGuidValueGenerator` uses) and
+monotonic version 7 GUIDs elsewhere. Pin a scheme explicitly if one database is read by tools that
+expect the other.
 
 Turn them off with `new AuditStorageOptions { CreateIndexes = false }` if you would rather manage
 them yourself — for example to make them filtered, columnstore, or partition-aligned.
