@@ -333,53 +333,75 @@ public sealed class AuditJsonSerializer(IOptions<AuditOptions> options)
         JsonSerializerOptions? valueSerializerOptions,
         int depth)
     {
-        // Enumerated in full before anything is written, so a collection that throws part-way
-        // cannot leave a half-written array behind. Only the first maxValueLength elements are
-        // kept; the rest are counted, so a cut collection says how long it really was.
-        List<object?>? kept = null;
-        var total = 0;
+        // maxValueLength bounds the whole value, as it does for a string: the array's JSON text,
+        // brackets and commas included, stays within maxValueLength characters, plus the truncation
+        // marker when elements were dropped. Elements are kept whole, in order, until the next one
+        // would not fit; the rest are only counted, so a cut collection says how long it really was.
+        // The array is built in a buffer and copied out only once complete, so a collection that
+        // throws part-way cannot leave a half-written array behind.
+        if (depth >= MaxCollectionDepth)
+        {
+            writer.WriteStringValue(AuditValueMarkers.SerializationFailed.Text);
+            return;
+        }
+
+        var elementOptions = new JsonWriterOptions { Encoder = writer.Options.Encoder, SkipValidation = true };
+        var array = new ArrayBufferWriter<byte>();
         try
         {
-            if (depth < MaxCollectionDepth)
+            var element = new ArrayBufferWriter<byte>();
+            var used = 2; // "[" and "]"
+            var kept = 0;
+            var total = 0;
+            var full = false;
+
+            using (var arrayWriter = new Utf8JsonWriter(array, elementOptions))
             {
-                kept = [];
+                arrayWriter.WriteStartArray();
                 foreach (var item in items)
                 {
-                    if (total < maxValueLength)
+                    total++;
+                    if (full)
                     {
-                        kept.Add(item);
+                        continue;
                     }
 
-                    total++;
+                    element.ResetWrittenCount();
+                    using (var elementWriter = new Utf8JsonWriter(element, elementOptions))
+                    {
+                        WriteValue(elementWriter, item, maxValueLength, valueSerializerOptions, depth + 1);
+                    }
+
+                    var length = Encoding.UTF8.GetCharCount(element.WrittenSpan) + (kept > 0 ? 1 : 0);
+                    if (used + length > maxValueLength)
+                    {
+                        full = true;
+                        continue;
+                    }
+
+                    arrayWriter.WriteRawValue(element.WrittenSpan, skipInputValidation: true);
+                    used += length;
+                    kept++;
                 }
+
+                if (total > kept)
+                {
+                    arrayWriter.WriteStringValue(string.Concat(
+                        TruncationMarker, "(", total.ToString(CultureInfo.InvariantCulture), " items)"));
+                }
+
+                arrayWriter.WriteEndArray();
             }
         }
 #pragma warning disable CA1031 // Any exception from arbitrary user code must not fail the save.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            kept = null;
-        }
-
-        if (kept is null)
-        {
             writer.WriteStringValue(AuditValueMarkers.SerializationFailed.Text);
             return;
         }
 
-        writer.WriteStartArray();
-        foreach (var item in kept)
-        {
-            WriteValue(writer, item, maxValueLength, valueSerializerOptions, depth + 1);
-        }
-
-        if (total > kept.Count)
-        {
-            writer.WriteStringValue(string.Concat(
-                TruncationMarker, "(", total.ToString(CultureInfo.InvariantCulture), " items)"));
-        }
-
-        writer.WriteEndArray();
+        writer.WriteRawValue(array.WrittenSpan, skipInputValidation: true);
     }
 
     private static string Truncate(string value, int maxLength)

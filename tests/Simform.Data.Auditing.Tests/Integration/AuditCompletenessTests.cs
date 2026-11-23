@@ -1,9 +1,11 @@
 using System.Buffers;
 using System.Data.SqlTypes;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Simform.Data.Auditing.Internal;
@@ -51,16 +53,45 @@ public sealed class AuditCompletenessTests
     [Fact]
     public void A_collection_longer_than_MaxValueLength_is_cut_and_says_how_long_it_was()
     {
+        // MaxValueLength bounds the array's JSON text, as it bounds a string: "[1,2,3,4,5,6,7]" is
+        // 15 characters, and ",8" would take it past 16.
+        var items = JsonDocument.Parse(WriteValue(Enumerable.Range(1, 20).ToList(), maxValueLength: 16))
+            .RootElement.EnumerateArray().ToList();
+
+        items.SkipLast(1).Select(i => i.GetInt32()).ShouldBe([1, 2, 3, 4, 5, 6, 7]);
+        items[^1].GetString()!.ShouldEndWith("(20 items)");
+    }
+
+    [Fact]
+    public void A_collection_value_stays_within_MaxValueLength_however_many_and_however_long_its_elements_are()
+    {
+        // Review AUD-008: the element count and each element's length were limited separately, so the
+        // value could reach MaxValueLength squared (625 characters at a limit of 16).
+        const int limit = 64;
+        var json = WriteValue(Enumerable.Range(0, 1_000).Select(i => new string('x', 1_000)).ToList(), limit);
+
+        var items = JsonDocument.Parse(json).RootElement.EnumerateArray().ToList();
+        items[^1].GetString()!.ShouldEndWith("(1000 items)");
+        var marker = WriteValue(items[^1].GetString(), limit);
+        (json.Length - marker.Length - 1).ShouldBeLessThanOrEqualTo(limit);
+    }
+
+    [Fact]
+    public void A_collection_that_fits_is_recorded_whole_without_a_marker()
+    {
+        WriteValue(new List<int> { 1, 2, 3 }, maxValueLength: 16).ShouldBe("[1,2,3]");
+        WriteValue(new List<List<int>> { new() { 1, 2 }, new() { 3 } }, maxValueLength: 16).ShouldBe("[[1,2],[3]]");
+    }
+
+    private static string WriteValue(object? value, int maxValueLength)
+    {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
-            AuditJsonSerializer.WriteValue(writer, Enumerable.Range(1, 20).ToList(), maxValueLength: 16);
+            AuditJsonSerializer.WriteValue(writer, value, maxValueLength);
         }
 
-        var items = JsonDocument.Parse(buffer.WrittenMemory).RootElement.EnumerateArray().ToList();
-        items.Count.ShouldBe(17);
-        items[15].GetInt32().ShouldBe(16);
-        items[16].GetString()!.ShouldEndWith("(20 items)");
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     // ------------------------------------------------------------ DAU-002 / DAU-007 interceptor order
@@ -186,6 +217,62 @@ public sealed class AuditCompletenessTests
         (await host.AuditsAsync()).ShouldAllBe(a => a.Action == AuditAction.Added);
     }
 
+    [Fact]
+    public async Task An_audited_bulk_update_that_sets_a_key_in_any_form_is_refused_before_anything_runs()
+    {
+        // Review AUD-006: a key swap leaves every old key in place, so the post-write check passed and
+        // each record paired one row's old values with another row's new ones. The setters are now
+        // inspected first, whatever form the key assignment takes.
+        var commands = new CommandCounter();
+        await using var host = await CompletenessHost.CreateAsync(after: [commands]);
+        await host.RunAsync(db =>
+        {
+            db.Articles.AddRange(new Article { Id = 30, Title = "x" }, new Article { Id = 31, Title = "y" });
+            return db.SaveChangesAsync();
+        });
+
+        Action<UpdateSettersBuilder<Article>>[] keySetters =
+        [
+            s => s.SetProperty(a => a.Id, a => a.Id == 30 ? 31 : 30),
+            s => s.SetProperty(a => a.Title, "t").SetProperty(a => EF.Property<int>(a, "Id"), 99),
+            s => s.SetProperty(a => (long)a.Id, 5L),
+        ];
+
+        foreach (var setters in keySetters)
+        {
+            await host.RunAsync(async (db, services) =>
+            {
+                var bulk = services.GetRequiredService<AuditedBulkOperations>();
+                commands.Count = 0;
+                var error = await Should.ThrowAsync<InvalidOperationException>(() =>
+                    bulk.ExecuteUpdateAsync(db.Articles, db, setters));
+                error.Message.ShouldContain("sets the key property 'Id'");
+                commands.Count.ShouldBe(0);
+            });
+        }
+
+        (await host.RunAsync(db => db.Articles.OrderBy(a => a.Id).Select(a => a.Title).ToListAsync())).ShouldBe(["x", "y"]);
+        (await host.AuditsAsync()).ShouldAllBe(a => a.Action == AuditAction.Added);
+    }
+
+    [Fact]
+    public async Task An_audited_bulk_update_of_non_key_properties_is_still_allowed()
+    {
+        await using var host = await CompletenessHost.CreateAsync();
+        await host.RunAsync(db =>
+        {
+            db.Articles.Add(new Article { Id = 30, Title = "x" });
+            return db.SaveChangesAsync();
+        });
+
+        await host.RunAsync(async (db, services) =>
+            (await services.GetRequiredService<AuditedBulkOperations>()
+                .ExecuteUpdateAsync(db.Articles, db, s => s.SetProperty(a => a.Title, a => a.Title + "!"))).ShouldBe(1));
+
+        var modified = (await host.AuditsAsync()).Single(a => a.Action == AuditAction.Modified);
+        modified.NewValues!.ShouldContain("\"Title\":\"x!\"");
+    }
+
     // ------------------------------------------------------------ DAU-005 throwing failure handler
 
     [Theory]
@@ -303,6 +390,36 @@ public sealed class AuditCompletenessTests
         // The reason this scheme exists: a version 7 GUID does not sort that way.
         var version7 = Enumerable.Range(0, 1_000).Select(_ => new SqlGuid(AuditIdGenerator.NewVersion7())).ToList();
         Enumerable.Range(1, version7.Count - 1).Count(i => version7[i].CompareTo(version7[i - 1]) < 0).ShouldBeGreaterThan(100);
+    }
+
+    [Fact]
+    public void SqlServer_sequential_ids_from_separate_processes_sort_in_the_order_they_were_created()
+    {
+        // Review AUD-007: a counter seeded once at start-up sorted every id of an earlier-started
+        // process below every id of a later one. Two sequences stand in for two processes.
+        var t0 = new DateTime(2026, 11, 23, 0, 0, 0, DateTimeKind.Utc).Ticks;
+        var processA = new ClockSequence();
+        var processB = new ClockSequence();
+
+        Guid[] created =
+        [
+            AuditIdGenerator.NewSqlServerSequential(processA.Next(t0)),
+            AuditIdGenerator.NewSqlServerSequential(processB.Next(t0 + TimeSpan.TicksPerSecond)),
+            AuditIdGenerator.NewSqlServerSequential(processA.Next(t0 + (2 * TimeSpan.TicksPerSecond))),
+            AuditIdGenerator.NewSqlServerSequential(processB.Next(t0 + (3 * TimeSpan.TicksPerSecond))),
+        ];
+
+        created.OrderBy(id => new SqlGuid(id)).ShouldBe(created);
+    }
+
+    [Fact]
+    public void The_clock_sequence_is_strictly_increasing_even_when_the_clock_stalls_or_steps_back()
+    {
+        var sequence = new ClockSequence();
+        sequence.Next(1_000).ShouldBe(1_000);
+        sequence.Next(1_000).ShouldBe(1_001);
+        sequence.Next(500).ShouldBe(1_002);
+        sequence.Next(5_000).ShouldBe(5_000);
     }
 
     [Theory]
@@ -429,6 +546,43 @@ public sealed class AuditCompletenessTests
         {
             await _services.DisposeAsync();
             await _connection.DisposeAsync();
+        }
+    }
+
+    /// <summary>Counts every database command a context sends.</summary>
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override InterceptionResult<System.Data.Common.DbDataReader> ReaderExecuting(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<System.Data.Common.DbDataReader> result)
+        {
+            Count++;
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return ValueTask.FromResult(result);
         }
     }
 

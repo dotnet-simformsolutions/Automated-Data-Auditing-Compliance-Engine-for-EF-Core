@@ -14,8 +14,9 @@ namespace Simform.Data.Auditing.Internal;
 /// a version 7 GUID, so a clustered key on it ended up 99% fragmented after 3,000 inserts; and the
 /// .NET implementation has no counter within a millisecond, so half of all consecutive ids came out
 /// of order even when compared byte by byte.</para>
-/// <para>Both schemes are monotonic within a process. Across processes they are ordered by clock,
-/// which keeps inserts appending at the end of the index without any coordination.</para>
+/// <para>Both schemes are strictly increasing within a process, and both are driven by the clock, so
+/// ids from several processes (scaled-out instances) interleave in time order — to within their
+/// clock skew — and inserts keep appending at the end of the index without any coordination.</para>
 /// </remarks>
 internal static class AuditIdGenerator
 {
@@ -25,9 +26,7 @@ internal static class AuditIdGenerator
     private static long _lastMilliseconds = -1;
     private static int _counter;
 
-    // Seeded from the clock, as EF Core's SequentialGuidValueGenerator is, so a restarted process
-    // continues above the ids of the one before it.
-    private static long _sqlServerCounter = DateTime.UtcNow.Ticks;
+    private static readonly ClockSequence SqlServerSequence = new();
 
     /// <summary>Resolves <see cref="AuditIdGeneration.Automatic"/> for a context.</summary>
     public static AuditIdGeneration Resolve(DbContext context, AuditIdGeneration configured) =>
@@ -83,16 +82,20 @@ internal static class AuditIdGenerator
     }
 
     /// <summary>
-    /// A GUID that is sequential in SQL Server's <c>uniqueidentifier</c> ordering: the same layout as
-    /// EF Core's <c>SequentialGuidValueGenerator</c>.
+    /// A GUID that is sequential in SQL Server's <c>uniqueidentifier</c> ordering: the byte layout of
+    /// EF Core's <c>SequentialGuidValueGenerator</c>, with a counter that follows the clock.
     /// </summary>
-    public static Guid NewSqlServerSequential()
+    public static Guid NewSqlServerSequential() =>
+        NewSqlServerSequential(SqlServerSequence.Next(DateTime.UtcNow.Ticks));
+
+    /// <summary>Lays out an already-drawn sequence value; exposed for tests.</summary>
+    internal static Guid NewSqlServerSequential(long sequenceValue)
     {
         Span<byte> bytes = stackalloc byte[16];
         RandomNumberGenerator.Fill(bytes);
 
         Span<byte> counter = stackalloc byte[8];
-        BinaryPrimitives.WriteInt64LittleEndian(counter, Interlocked.Increment(ref _sqlServerCounter));
+        BinaryPrimitives.WriteInt64LittleEndian(counter, sequenceValue);
 
         // SQL Server compares bytes 10-15 first, then 8-9: the counter's most significant bytes go
         // there, most significant first.
@@ -106,5 +109,36 @@ internal static class AuditIdGenerator
         bytes[15] = counter[2];
 
         return new Guid(bytes);
+    }
+}
+
+/// <summary>
+/// A strictly increasing sequence that tracks the clock: each value is the current time in ticks,
+/// or one more than the previous value if the clock has not moved on (or stepped backwards).
+/// </summary>
+/// <remarks>
+/// EF Core's <c>SequentialGuidValueGenerator</c> seeds its counter from the clock once and then only
+/// increments it, so every process's ids sort by when the <i>process</i> started: with several
+/// instances, an instance started earlier keeps writing below one started later, and the clustered
+/// key gets one insertion point per instance. Re-reading the clock on every call keeps ids from all
+/// instances in time order. Ticks advance 10 million per second, far faster than ids are needed, so
+/// the sequence does not run ahead of the clock in practice; if it does, it stays monotonic.
+/// </remarks>
+internal sealed class ClockSequence
+{
+    private long _last;
+
+    /// <summary>The next value, given the current time in ticks.</summary>
+    public long Next(long nowTicks)
+    {
+        while (true)
+        {
+            var last = Volatile.Read(ref _last);
+            var next = Math.Max(nowTicks, last + 1);
+            if (Interlocked.CompareExchange(ref _last, next, last) == last)
+            {
+                return next;
+            }
+        }
     }
 }

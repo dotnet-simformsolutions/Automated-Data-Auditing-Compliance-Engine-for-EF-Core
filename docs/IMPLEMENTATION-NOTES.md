@@ -890,3 +890,17 @@ caller-supplied converter follow the failure mode (it is the caller's code, and 
 a bug); `ValueEdgeCaseTests` now uses such a converter to exercise record-building faults. NuGet
 lock files were not enabled: CI deliberately also builds against the newest EF Core 10.0.x, which a
 locked restore would refuse.
+
+## 21. 4.0.0 — second review pass (2026-11-23)
+
+Response to `review/Simform.Data.Auditing_Review_2026-11-23.html`. Still **4.0.0** (unpublished);
+no default or schema changes beyond §20. Each finding was reproduced by the review's probes, fixed,
+and re-run.
+
+| ID | Finding | Fix | Regression test |
+|---|---|---|---|
+| AUD-006 | A bulk update that *permutes* keys (a swap) committed on SQL Server with records pairing one row's old values with another row's new ones — every old key still existed, so the post-write check passed | `AuditedBulkOperations.ExecuteUpdateAsync` runs the caller's setters once against a throwaway `UpdateSettersBuilder<T>` and reads them with `BuildSettersExpression()` (public, marked EF-internal: EF1001 suppressed locally). Any setter whose target is a primary-key property — `e.Id`, `(long)e.Id`, `EF.Property<T>(e, "Id")` — is refused before any SQL is sent. The post-write `missing` check stays as a backstop. | `An_audited_bulk_update_that_sets_a_key_in_any_form_is_refused_before_anything_runs` (asserts 0 commands sent), `An_audited_bulk_update_of_non_key_properties_is_still_allowed`, SQL Server: `An_audited_bulk_update_that_swaps_keys_is_refused_and_changes_nothing` |
+| AUD-007 | SQL Server-sequential ids were ordered by *process start*, not creation, across instances | The counter is now a `ClockSequence`: each value is `max(UtcNow.Ticks, previous + 1)` (lock-free CAS), so ids from several instances interleave in time order and stay strictly increasing within one. Probe P8 (two overlapping processes, sorted by SQL Server): creation order, previously not. | `SqlServer_sequential_ids_from_separate_processes_sort_in_the_order_they_were_created`, `The_clock_sequence_is_strictly_increasing_even_when_the_clock_stalls_or_steps_back` |
+| AUD-008 | `MaxValueLength` limited a collection's element count and each element separately, so a value could reach ~`MaxValueLength`² characters (625 at 16) | `WriteCollection` builds the array in a buffer and keeps whole elements, in order, while the array's JSON text stays within `MaxValueLength`; then the `…[truncated](N items)` marker. The buffer is copied out only when complete. Probe P9: the whole record 625 → 49 characters. | `A_collection_value_stays_within_MaxValueLength_however_many_and_however_long_its_elements_are`, `A_collection_that_fits_is_recorded_whole_without_a_marker`, `A_collection_longer_than_MaxValueLength_is_cut_and_says_how_long_it_was` (updated to the new bound) |
+
+Tests: 291 (269 SQLite + 22 SQL Server), all passing against SQL Server 2022.

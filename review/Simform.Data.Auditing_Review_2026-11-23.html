@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simform.Data.Auditing Review</title>
+<style>
+:root{--bg:#ffffff;--fg:#1d2330;--muted:#5b6474;--card:#f6f7f9;--line:#dfe3e8;--code:#f1f3f6;--link:#1f5fbf;
+--crit:#8e1b1b;--high:#c0392b;--med:#b9770e;--low:#2e6da4;--ok:#1e7d45;--part:#9a6a00;--nv:#6b6f78;--fail:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171c;--fg:#e4e7ec;--muted:#9aa3b2;--card:#1c2027;--line:#2c323c;--code:#1a1e24;--link:#7fb0ff;
+--crit:#ff6b6b;--high:#ff7a6b;--med:#f2b14c;--low:#7fb0ff;--ok:#5fd08a;--part:#e6c15a;--nv:#a4a9b3;--fail:#ff6b6b}}
+:root[data-theme="dark"]{--bg:#14171c;--fg:#e4e7ec;--muted:#9aa3b2;--card:#1c2027;--line:#2c323c;--code:#1a1e24;--link:#7fb0ff;
+--crit:#ff6b6b;--high:#ff7a6b;--med:#f2b14c;--low:#7fb0ff;--ok:#5fd08a;--part:#e6c15a;--nv:#a4a9b3;--fail:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:1.7rem;margin:.2em 0}h2{font-size:1.3rem;margin-top:2.2em;padding-top:.6em;border-top:1px solid var(--line)}
+h3{font-size:1.08rem;margin:1.6em 0 .4em}
+a{color:var(--link)}
+.sub{color:var(--muted);margin:0 0 1em}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:.92rem}
+.meta b{display:block;color:var(--muted);font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.03em}
+nav{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 16px;margin:18px 0}
+nav ol{margin:.3em 0;padding-left:1.3em;columns:2;column-gap:28px}@media(max-width:640px){nav ol{columns:1}}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;font-weight:700;border:1.5px solid currentColor;white-space:nowrap;vertical-align:1px}
+.crit{color:var(--crit)}.high{color:var(--high)}.med{color:var(--med)}.low{color:var(--low)}.ok{color:var(--ok)}.part{color:var(--part)}.nv{color:var(--nv)}.fail{color:var(--fail)}
+.tbl{overflow-x:auto;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--card)}
+code{background:var(--code);padding:1px 4px;border-radius:4px;font-size:.88em;word-break:break-word}
+pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow-x:auto;font-size:.84rem;line-height:1.45}
+pre code{background:none;padding:0}
+.finding{border:1px solid var(--line);border-left:5px solid var(--med);border-radius:8px;padding:4px 16px 12px;margin:18px 0;background:var(--card)}
+.finding.h{border-left-color:var(--high)}.finding.m{border-left-color:var(--med)}.finding.l{border-left-color:var(--low)}
+.finding h3{margin-top:.8em}
+dl.f{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin:0}
+dl.f dt{font-weight:600;color:var(--muted)}dl.f dd{margin:0}
+@media(max-width:640px){dl.f{grid-template-columns:1fr}dl.f dt{margin-top:6px}}
+.callout{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:10px 14px}
+.mermaid-fallback{white-space:pre;font-family:ui-monospace,Consolas,monospace;font-size:.82rem}
+footer{margin-top:3em;padding-top:1em;border-top:1px solid var(--line);color:var(--muted);font-size:.86rem}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Simform.Data.Auditing: code and security review</h1>
+<p class="sub">An evidence-based review of the EF Core audit-trail package after the 4.0.0 review fixes (review round 4)</p>
+<div class="meta">
+<div><b>Submission</b>Automated-Data-Auditing-Compliance-Engine-for-EF-Core, branch <code>main</code> @ <code>608b157</code> ("Make the audit trail complete and accurate"), package version 4.0.0</div>
+<div><b>Review date</b>2026-11-23</div>
+<div><b>Build</b><code>dotnet build -c Release</code>: succeeded, 0 warnings, 0 errors (5.65 s, incremental)</div>
+<div><b>Tests</b><code>dotnet test -c Release</code> against SQL Server 2022 (disposable container): 284 passed, 0 failed, 0 skipped (8 s)</div>
+</div>
+</header>
+
+<nav aria-label="Contents"><b>Contents</b>
+<ol>
+<li><a href="#s1">Executive summary</a></li>
+<li><a href="#s2">Architecture and implementation overview</a></li>
+<li><a href="#s3">Component assessment</a></li>
+<li><a href="#s4">Detailed findings</a></li>
+<li><a href="#s5">Security review summary</a></li>
+<li><a href="#s6">Positive observations</a></li>
+<li><a href="#s7">Testing results and validation gaps</a></li>
+<li><a href="#s8">Quality evaluation (domain-specific)</a></li>
+<li><a href="#s9">Prioritised remediation plan</a></li>
+<li><a href="#s10">Developer feedback</a></li>
+<li><a href="#s11">Acceptance checklist</a></li>
+</ol></nav>
+
+<!-- 1 -->
+<section id="s1">
+<h2>1. Executive summary</h2>
+<p><b>Overall rating:</b> <span class="badge part">Acceptable with improvements</span> for commit <code>608b157</code> as submitted; <span class="badge ok">Acceptable</span> once the fixes in <a href="#fixes">§4.3</a> are committed. All findings are fixed and verified, and 291/291 tests pass on SQL Server. Release prerequisite: publish 4.0.0 to nuget.org through the CI workflow.</p>
+<p>Commit <code>608b157</code> fixes all five findings from the previous round (AUD-001 to AUD-005), and I re-ran the original probes to check each one (table in §4.1). The rest of the suite passes too: 284/284 on a real SQL Server, with none skipped. The rating is not yet "Acceptable" because the new key-change guard in the audited bulk update has a gap. A setter that <em>permutes</em> keys (for example, swapping two rows' keys) still commits. The records it writes say each row's other columns changed, which never happened (<a href="#AUD-006">AUD-006</a>, confirmed on SQL Server). Two Low findings concern claims the new code makes that do not fully hold (<a href="#AUD-007">AUD-007</a>, <a href="#AUD-008">AUD-008</a>).</p>
+<div class="tbl"><table>
+<tr><th>Path executed</th><th>Core workflow correct?</th></tr>
+<tr><td>Tracked <code>SaveChanges</code> (Added / Modified / Deleted, owned, complex, composite keys, primitive collections)</td><td><span class="badge ok">Yes</span>: suite and probes P2, P4, P9</td></tr>
+<tr><td>Fail-closed and fail-open, including a throwing failure handler</td><td><span class="badge ok">Yes</span>: P4 now returns normally; the business row is committed and Critical event 1107 is logged</td></tr>
+<tr><td><code>AuditedBulkOperations</code> update/delete</td><td><span class="badge part">Partly</span>: key-changing updates are now rolled back (P1/P5) and <code>AsNoTracking</code> sources work (P3), but a key <em>permutation</em> is still committed with misattributed records (P7)</td></tr>
+<tr><td>DB-side cascade deletes</td><td><span class="badge part">Documented limitation</span>: still unaudited (P2), now stated in the README with a <code>ClientCascade</code> remedy and tests</td></tr>
+</table></div>
+<p><b>Security posture:</b> No secrets in the working tree or in any of the 10 commits (grep scan, 0 hits), and no vulnerable packages (<code>dotnet list package --vulnerable</code>). The inbound correlation header is no longer trusted by default. The remaining risks are to audit integrity (AUD-006), not exposure. <span class="badge ok">Confirmed by execution</span></p>
+<p><b>Strongest aspects:</b> each previous finding has a matching regression test. An interceptor-ordering hazard I had not reported is now detected and refused at save time (<code>AuditSaveChangesInterceptor.cs:992</code>). Clustered-key fragmentation on SQL Server was measured and fixed with a provider-aware id scheme. The fail-open handler is now fully guarded (<code>AuditSaveChangesInterceptor.cs:1026-1048</code>).</p>
+<p><b>Most important defects:</b> <a href="#AUD-006">AUD-006</a> (Medium), <a href="#AUD-007">AUD-007</a> (Low), <a href="#AUD-008">AUD-008</a> (Low).</p>
+<p><b>Suitability:</b></p>
+<ul>
+<li><b>Demo / internal experiment:</b> suitable.</li>
+<li><b>Further development:</b> suitable. The code is well structured and tested, and the remaining work is narrow.</li>
+<li><b>Production:</b> suitable for <code>SaveChanges</code>-based auditing once the deployment prerequisites below are met. Treat <code>AuditedBulkOperations.ExecuteUpdateAsync</code> as unsafe for any setter that can touch a key until AUD-006 is fixed. Deployment prerequisites (not defects): apply <code>docs/sql/audit-immutability.sql</code> with a non-<code>db_owner</code> runtime login; use <code>ClientCascade</code> wherever dependents' deletion must be audited; alert on event ids 1107 and 1108.</li>
+</ul>
+</section>
+
+<!-- 2 -->
+<section id="s2">
+<h2>2. Architecture and implementation overview</h2>
+<h3>Domain profile</h3>
+<ul>
+<li><b>What it does:</b> a NuGet library (EF Core 10) that writes an immutable <code>AuditEntry</code> row (who, when, what, old and new values as JSON, correlation id) for every tracked change, in the same transaction as the change. Users are .NET teams that need a compliance-grade change trail.</li>
+<li><b>Main scenarios:</b> (1) <code>SaveChanges</code> with automatic capture; (2) audited set-based update/delete through <code>AuditedBulkOperations</code>; (3) identity and correlation from ASP.NET Core requests.</li>
+<li><b>Trust boundaries:</b> HTTP clients (claims, correlation headers); application code (entities, setters, custom interceptors and value types); the database (immutability grants); the failure-handler sink.</li>
+<li><b>Assets:</b> completeness and truthfulness of the audit trail, masking of secrets in recorded values, and the business write's availability (fail-open).</li>
+<li><b>Technology:</b> EF Core interceptors, relational DB (SQL Server, SQLite), ASP.NET Core middleware, GitHub Actions CI, and NuGet Trusted Publishing.</li>
+<li><b>Invariants:</b> (I1) every committed change has exactly one record that describes it truthfully; (I2) no record exists for a change that did not commit (fail-closed); (I3) the audit write never fails a committed save in fail-open mode; (I4) sensitive values are never stored in clear; (I5) audit rows cannot be modified through the package; (I6) a client cannot attach its changes to another request's correlation id by default.</li>
+</ul>
+<h3>Verified structure</h3>
+<div class="tbl"><table>
+<tr><th>Area</th><th>Location</th><th>Notes</th></tr>
+<tr><td>SaveChanges capture</td><td><code>nuget/Simform.Data.Auditing/Interception/AuditSaveChangesInterceptor.cs</code></td><td>Two-phase capture with a transaction opened in <code>SavingChanges</code>. New: <code>EnsureRunsLast</code> (:992) and skipping saves another interceptor suppressed (:501).</td></tr>
+<tr><td>Bulk operations</td><td><code>Persistence/AuditedBulkOperations.cs</code></td><td>Chunked operations matched on the values read. New: key-change rollback (:256-266) and <code>AsTracking</code> load (:365).</td></tr>
+<tr><td>Id generation</td><td><code>Internal/AuditIdGenerator.cs</code> (new)</td><td><code>Automatic</code> uses SQL Server-sequential ids on SQL Server and monotonic v7 ids elsewhere.</td></tr>
+<tr><td>Serialization</td><td><code>Serialization/AuditJsonSerializer.cs</code></td><td>New: primitive collections are written as arrays (:297, :329), and any exception from <code>ToString()</code> is caught.</td></tr>
+<tr><td>ASP.NET Core</td><td><code>AspNetCore/AspNetCoreAuditOptions.cs</code>, <code>CorrelationIdMiddleware.cs</code></td><td><code>TrustInboundCorrelationHeader</code> now defaults to <code>false</code> (:32).</td></tr>
+<tr><td>Registration</td><td><code>DependencyInjection/AuditingDbContextOptionsExtensions.cs</code></td><td>The audit interceptor is now registered last, after the immutability guard.</td></tr>
+</table></div>
+<h3>Configured environments and providers</h3>
+<p>The tests run on SQLite in-memory and on SQL Server, with the connection string read from <code>SIMFORM_AUDITING_TEST_SQLSERVER</code> (shown here as <code>&lt;DB_HOST&gt;</code>). Nothing environment-specific is hard-coded in library code.</p>
+<h3>Request flow</h3>
+<pre class="mermaid">flowchart LR
+  C[HTTP client] -->|claims, traceparent| MW[CorrelationIdMiddleware]
+  MW --> APP[App code / DbContext]
+  APP -->|SaveChanges| IMM[Immutability guard]
+  IMM --> AUD[AuditSaveChangesInterceptor - must be last]
+  AUD -->|BEGIN TX + capture| DB[(DB_HOST)]
+  AUD -->|SavedChanges: write AuditEntries, COMMIT| DB
+  AUD -.->|fail-open: write failed| FH[IAuditFailureHandler]
+  APP -->|ExecuteUpdate/Delete| BULK[AuditedBulkOperations]
+  BULK -->|read keys, load, update chunk, refresh, write records| DB</pre>
+<details><summary>Text fallback</summary>
+<pre class="mermaid-fallback">HTTP client -> CorrelationIdMiddleware -> App/DbContext
+  SaveChanges -> Immutability guard -> AuditSaveChangesInterceptor (last)
+      SavingChanges: open TX, capture entries      -> &lt;DB_HOST&gt;
+      SavedChanges : write AuditEntries, commit    -> &lt;DB_HOST&gt;
+      fail-open write failure -> IAuditFailureHandler (guarded, event 1107)
+  Bulk -> AuditedBulkOperations: keys -> load chunk -> ExecuteUpdate/Delete -> refresh -> records -> commit</pre></details>
+<p><b>Not reached:</b> publishing 4.0.0 to nuget.org (the external demo was run end to end; see §7.1), and the immutability SQL script outside the test suite's own SQL Server tests.</p>
+</section>
+
+<!-- 3 -->
+<section id="s3">
+<h2>3. Component assessment</h2>
+<div class="tbl"><table>
+<tr><th>Component</th><th>Implementation found</th><th>Assessment</th><th>Evidence or concern</th><th>Recommended action</th></tr>
+<tr><td>SaveChanges interceptor</td><td>Two-phase capture, owned transaction, ordering check</td><td><span class="badge ok">Correct</span></td><td>284/284 tests; P4; ordering tests in <code>AuditCompletenessTests</code></td><td>None</td></tr>
+<tr><td>Fail-open handler path</td><td>Guarded handler call, <code>CancellationToken.None</code>, Critical 1107</td><td><span class="badge ok">Correct</span></td><td>P4: "SaveChangesAsync returned normally; business row committed = True"</td><td>None</td></tr>
+<tr><td>Bulk update</td><td>Chunked, value-matched; key setters refused before any SQL runs; post-update refresh by old key as a backstop</td><td><span class="badge ok">Correct (after fix)</span></td><td>Re-run: P1, P5 and P7 are all refused with "sets the key property", rows unchanged; P3/P6 non-key updates still audited; SQL Server swap test passes</td><td>AUD-006 fixed (§4.3)</td></tr>
+<tr><td>Bulk delete</td><td>Chunked, value-matched</td><td><span class="badge ok">Correct</span></td><td>P3: <code>AsNoTracking</code> with a shadow FK now deletes 2 rows with 2 records</td><td>None</td></tr>
+<tr><td>Id generation</td><td>Provider-aware sequential GUIDs; SQL Server counter follows the clock</td><td><span class="badge ok">Correct (after fix)</span></td><td>Re-run P8: two overlapping processes sort in creation order under SQL Server <code>ORDER BY</code></td><td>AUD-007 fixed (§4.3)</td></tr>
+<tr><td>JSON serializer</td><td>Collections as arrays bounded as a whole by <code>MaxValueLength</code>; any <code>ToString()</code> failure marked</td><td><span class="badge ok">Correct (after fix)</span></td><td>Re-run P9: whole record 625 &rarr; 49 chars at <code>MaxValueLength</code> = 16; marker keeps the real count (1000 items)</td><td>AUD-008 fixed (§4.3)</td></tr>
+<tr><td>Cascade deletes</td><td>Documented limitation + <code>ClientCascade</code> recipe</td><td><span class="badge ok">Correct (as documented)</span></td><td>P2; <code>README.md:238</code></td><td>Production prerequisite</td></tr>
+<tr><td>Correlation (ASP.NET Core)</td><td>Trace id first; header only when opted in</td><td><span class="badge ok">Correct</span></td><td><code>AspNetCoreAuditOptions.cs:32</code>; demo opts in only in Development</td><td>None</td></tr>
+<tr><td>Immutability</td><td>EF guards + SQL grants script</td><td><span class="badge ok">Correct</span></td><td>SQL Server immutability-script tests ran (not skipped) on the container</td><td>None</td></tr>
+</table></div>
+</section>
+
+<!-- 4 -->
+<section id="s4">
+<h2>4. Detailed findings</h2>
+<p class="callout"><b>Status legend:</b> <span class="badge ok">Confirmed</span> reproduced by running code. <span class="badge part">Likely</span> established from code or docs, not executed. <span class="badge nv">Not verified</span> needs evidence that was not available.<br>
+<b>Severity:</b> <span class="badge crit">Critical</span> <span class="badge high">High</span> <span class="badge med">Medium</span> <span class="badge low">Low</span></p>
+
+<h3 id="prev">4.1 Status of previous findings (round 3)</h3>
+<div class="tbl"><table>
+<tr><th>ID</th><th>Finding</th><th>Developer's ref</th><th>Status now</th><th>Evidence</th></tr>
+<tr><td>AUD-001</td><td>Key-changing bulk update committed with 0 records</td><td>DAU-003</td><td><span class="badge ok">Fixed</span> (gap: AUD-006)</td><td>P1 (SQLite) and P5 (SQL Server): <code>InvalidOperationException ... changed the key of 3 row(s) ... Nothing was kept.</code></td></tr>
+<tr><td>AUD-002</td><td>DB cascade deletes unaudited and undocumented</td><td>DAU-006</td><td><span class="badge ok">Resolved as documented limitation</span></td><td>P2 behaviour unchanged (children deleted, only Parent audited); now in <code>README.md:238-260</code> with tests</td></tr>
+<tr><td>AUD-003</td><td><code>AsNoTracking</code> source with a shadow FK gave a false concurrency error</td><td>DAU-008</td><td><span class="badge ok">Fixed</span></td><td>P3: update returned 2, delete returned 2, with correct records including <code>CategoryId</code></td></tr>
+<tr><td>AUD-004</td><td>Throwing fail-open handler failed a committed save</td><td>DAU-005</td><td><span class="badge ok">Fixed</span></td><td>P4: returns normally, row committed; <code>AuditSaveChangesInterceptor.cs:1026-1048</code></td></tr>
+<tr><td>AUD-005</td><td>Inbound correlation header trusted by default</td><td>DAU-010</td><td><span class="badge ok">Fixed</span></td><td><code>AspNetCoreAuditOptions.cs:32</code> (defaults to <code>false</code>); test <code>An_untrusted_inbound_correlation_header_is_not_adopted</code> passes</td></tr>
+</table></div>
+
+<h3>4.2 New findings</h3>
+
+<div class="finding m" id="AUD-006">
+<h3>AUD-006: An audited bulk update that permutes keys commits with records describing changes that never happened</h3>
+<p><span class="badge med">Medium</span> <span class="badge ok">Confirmed</span> Category: Correctness / audit integrity</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Persistence/AuditedBulkOperations.cs:252-273</code>: the refresh by old key (<code>RefreshAsync</code>, :404-445) and the <code>missing</code> check (:256). README claim: "An <code>ExecuteUpdate</code> whose setters change a key property is rolled back" (Set-based operations section).</dd>
+<dt>Evidence</dt><dd>Probe P7, SQL Server 2022 container; products <code>A</code>/alpha and <code>B</code>/bravo; setter <code>Code = Code == "A" ? "B" : "A"</code>:
+<pre><code>dotnet Probes.dll P7-bulk-key-swap
+  provider = SQL Server
+  bulk returned rows updated = 2
+  row now: Code=A Name=bravo
+  row now: Code=B Name=alpha
+  Modified record EntityId=A old={"Code":"A","Name":"alpha"} new={"Code":"A","Name":"bravo"}
+  Modified record EntityId=B old={"Code":"B","Name":"bravo"} new={"Code":"B","Name":"alpha"}</code></pre>
+On SQLite the same probe fails with <code>UNIQUE constraint failed</code>, because SQLite checks uniqueness row by row. SQL Server checks constraints at the end of the statement, so the swap succeeds.</dd>
+<dt>Explanation</dt><dd>The guard is inferred after the write: if a row cannot be re-read under its old key, its key must have changed. When the new keys are a permutation of the old ones (a swap, a rotation, or <code>Id = Id + k</code> within a set that already holds those keys), every old key still exists. The refresh therefore finds a <em>different</em> row under each key, <code>missing</code> is 0, and old and new snapshots from different rows are paired. The developer notes say EF 10's <code>UpdateSettersBuilder</code> exposes no setter list, which is why detection happens after the write (IMPLEMENTATION-NOTES §20).</dd>
+<dt>Impact</dt><dd>The trail says <code>Name</code> changed on rows A and B. In reality the names never changed: the keys moved. This breaks invariant I1 and is presented as correct. The trigger is application code that sets a key in an audited bulk update, which the docs say is refused. It is not an external attacker path, which is why this is Medium rather than High.</dd>
+<dt>Recommended fix</dt><dd>Detect key setters <b>before</b> executing. Options:
+<ol>
+<li>(Preferred) Run the caller's <code>setters</code> delegate against a throwaway <code>UpdateSettersBuilder&lt;TEntity&gt;</code> and inspect the property selectors it recorded. If these are only reachable through EF internals, use the same <code>EF1001</code> suppression the package already uses for <code>IDatabase</code>, and pin it with a test. Refuse when any selected property is part of the primary key (or of any key used for the refresh).</li>
+<li>Add an overload that takes the setter as an <code>Expression</code>, which can be inspected with public API, and mark the delegate overload as unaudited for key-bearing entities.</li>
+<li>A post-write check that also compares an immutable fingerprint (for example a <code>rowversion</code> or another unique column that is not set) between the before and after snapshots. This is weaker, because it depends on the model having such a column.</li>
+</ol>
+Whichever is chosen, keep the current <code>missing</code> check as a backstop.</dd>
+<dt>Acceptance criteria</dt><dd>A SQL Server test, <code>An_audited_bulk_update_that_swaps_keys_is_refused</code>: two rows, setter swaps keys. Expect <code>InvalidOperationException</code>, both rows unchanged, and 0 new <code>AuditEntry</code> rows. Add the same for a rotation of three keys.</dd>
+</dl>
+</div>
+
+<div class="finding l" id="AUD-007">
+<h3>AUD-007: SQL Server-sequential ids are not ordered across processes, contrary to the code comment and docs</h3>
+<p><span class="badge low">Low</span> <span class="badge ok">Confirmed</span> Category: Correctness (docs) / Performance</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Internal/AuditIdGenerator.cs:17-18</code> ("Across processes they are ordered by clock"), :30 (counter seeded once from <code>DateTime.UtcNow.Ticks</code>), :95 (<code>Interlocked.Increment</code>). <code>docs/PERSISTENCE.md</code> Id row ("written from several services").</dd>
+<dt>Evidence</dt><dd>Probe P8: two processes run overlapping; A starts about 1 s before B, and each generates an id, waits 2.5 s, and generates another. The ids were then sorted with SQL Server's own <code>ORDER BY</code> on <code>uniqueidentifier</code>:
+<pre><code>generated: A@24.380, B@25.473, A@26.894, B@27.989
+ORDER BY Id: A@24.380, A@26.894, B@25.473, B@27.989</code></pre>
+A's id created at 26.894 sorts before B's id created at 25.473.</dd>
+<dt>Explanation</dt><dd>The counter is seeded from the clock only once, at process start, and then increments by 1 per id. Each process's ids therefore sort by its <em>start time</em>, not by creation time. An instance started earlier always sorts below one started later, until it has issued as many ids as the ticks between their start times.</dd>
+<dt>Impact</dt><dd>With N app instances, the clustered key has N insertion points rather than one. Inserts into the earlier instances' ranges split pages, so the 1% fragmentation figure measured in a single process does not carry over to scaled-out deployments. <code>ORDER BY Id</code> is also not chronological across instances. <code>TimestampUtc</code> still is, and should be the documented sort key. No data is lost.</dd>
+<dt>Recommended fix</dt><dd>Make the counter track the clock: <code>next = Math.Max(last + 1, DateTime.UtcNow.Ticks)</code>, using a compare-and-swap loop on <code>_sqlServerCounter</code>. Ids then sort by time across processes (up to clock skew) and stay strictly increasing within a process. Alternatively, keep the code and correct the comment and docs to say "ordered within a process; per-process ranges across instances".</dd>
+<dt>Acceptance criteria</dt><dd>A test that generates ids, advances an injected clock by 1 s, and generates more: every later id must sort after every earlier one under SQL Server ordering, including after reseeding the counter as if in a new process. Re-run P8: <code>ORDER BY Id</code> must match creation order.</dd>
+</dl>
+</div>
+
+<div class="finding l" id="AUD-008">
+<h3>AUD-008: MaxValueLength no longer bounds a recorded value; a primitive collection can reach MaxValueLength² characters</h3>
+<p><span class="badge low">Low</span> <span class="badge ok">Confirmed</span> Category: Performance / Docs</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Serialization/AuditJsonSerializer.cs:329-383</code>. The element limit at :348 reuses <code>maxValueLength</code>, and each element is truncated separately to <code>maxValueLength</code>. <code>README.md:358</code>: "<code>MaxValueLength</code>: Longest captured value".</dd>
+<dt>Evidence</dt><dd>Probe P9: <code>MaxValueLength = 16</code>, one entity with a <code>List&lt;string&gt;</code> of 1,000 strings of 1,000 chars:
+<pre><code>MaxValueLength=16; NewValues length = 625 chars
+NewValues = {"Id":1,"Tags":["xxxxxxxxxxxxxxxx\u2026[truncated]", ... 16 elements ..., "…[truncated](1000 items)"]}</code></pre>
+The value is 39× the configured limit. At the default of 8,192, the same arithmetic allows about 8,192 × 8,200 ≈ 67 million characters for one property (computed from the code; not executed at that size).</dd>
+<dt>Explanation</dt><dd>One limit is used for two dimensions (element count and element length), so the bounds multiply.</dd>
+<dt>Impact</dt><dd>Large primitive collections can produce very large audit rows and memory spikes during save, which the documented option implies cannot happen. This needs large collections in application data, so it is not an external attack path. Severity is Low.</dd>
+<dt>Recommended fix</dt><dd>Track a running character budget in <code>WriteCollection</code>. Stop adding elements once the serialized length would exceed <code>MaxValueLength</code>, then write the existing <code>…[truncated](N items)</code> marker. Alternatively, add a separate <code>MaxCollectionElements</code> option and update the README to describe both limits.</dd>
+<dt>Acceptance criteria</dt><dd>With <code>MaxValueLength = 16</code> and the P9 data, the recorded <code>Tags</code> value is at most 16 characters plus the marker, and the marker still reports <code>1000 items</code>.</dd>
+</dl>
+</div>
+
+<h3 id="fixes">4.3 Remediation applied (2026-11-23, working tree on top of <code>608b157</code>, not yet committed)</h3>
+<p>At the developer's request, AUD-006, AUD-007 and AUD-008 were fixed in the package. Each has regression tests, and the review's probes were re-run against the fixed code.</p>
+<div class="tbl"><table>
+<tr><th>ID</th><th>Change</th><th>Regression tests</th><th>Re-run evidence</th><th>Status</th></tr>
+<tr><td>AUD-006</td><td><code>AuditedBulkOperations.EnsureSettersLeaveKeysAlone</code>: the caller's setters are run once against a throwaway <code>UpdateSettersBuilder&lt;T&gt;</code>, read with <code>BuildSettersExpression()</code> (EF1001 suppressed locally), and any primary-key target (<code>e.Id</code>, <code>(long)e.Id</code>, <code>EF.Property(e, "Id")</code>) is refused before any SQL is sent. The post-write check stays as a backstop.</td><td><code>An_audited_bulk_update_that_sets_a_key_in_any_form_is_refused_before_anything_runs</code> (asserts 0 database commands), <code>An_audited_bulk_update_of_non_key_properties_is_still_allowed</code>, SQL Server <code>An_audited_bulk_update_that_swaps_keys_is_refused_and_changes_nothing</code></td><td>P7 on SQL Server: <code>InvalidOperationException: ... sets the key property 'Code'. Nothing was changed</code></td><td><span class="badge ok">Fixed</span></td></tr>
+<tr><td>AUD-007</td><td><code>ClockSequence</code>: each SQL Server-sequential counter value is <code>max(UtcNow.Ticks, previous + 1)</code> (lock-free). The code comment now matches the behaviour.</td><td><code>SqlServer_sequential_ids_from_separate_processes_sort_in_the_order_they_were_created</code>, <code>The_clock_sequence_is_strictly_increasing_even_when_the_clock_stalls_or_steps_back</code></td><td>P8: <code>ORDER BY Id</code> gives A@16.144, B@17.251, A@18.674, B@19.773 (creation order)</td><td><span class="badge ok">Fixed</span></td></tr>
+<tr><td>AUD-008</td><td><code>WriteCollection</code> builds the array in a buffer and keeps whole elements while the JSON text stays within <code>MaxValueLength</code>, then writes the count marker. The README option table is updated.</td><td><code>A_collection_value_stays_within_MaxValueLength_however_many_and_however_long_its_elements_are</code>, <code>A_collection_that_fits_is_recorded_whole_without_a_marker</code>, plus the existing truncation test updated to the new bound</td><td>P9: <code>{"Id":1,"Tags":["…[truncated](1000 items)"]}</code>, 49 chars (was 625)</td><td><span class="badge ok">Fixed</span></td></tr>
+</table></div>
+<p><b>After the fixes:</b> <code>dotnet build -c Release</code> gives 0 warnings and 0 errors. <code>dotnet test</code> gives 269 passed and 22 skipped without SQL Server, and <b>291 passed, 0 failed, 0 skipped</b> against a disposable SQL Server 2022 container. Docs updated: README (bulk key setters, <code>MaxValueLength</code>, <code>IdGeneration</code>, test counts), <code>IMPLEMENTATION-NOTES.md</code> §21, and the version note in <code>Directory.Build.props</code>.</p>
+</section>
+
+<!-- 5 -->
+<section id="s5">
+<h2>5. Security review summary</h2>
+<div class="tbl"><table>
+<tr><th>#</th><th>Dimension</th><th>Result</th><th>Evidence</th><th>Findings</th></tr>
+<tr><td>1</td><td>Secrets management</td><td><span class="badge ok">Pass</span></td><td>Grep scan of the working tree and all 10 commits (keys, passwords, SQL login strings, private-key headers, cloud key prefixes): 0 hits. The only credential-like strings in history are the CI's runtime-generated password expression (from earlier rounds, redacted). Tests read the SQL connection string from an environment variable.</td><td>none</td></tr>
+<tr><td>2</td><td>Authentication and session</td><td><span class="badge nv">N/A</span></td><td>The library does not authenticate; it reads <code>HttpContext.User</code>. The demo's <code>X-Dev-User</code> header is limited to Development.</td><td>none</td></tr>
+<tr><td>3</td><td>Authorization</td><td><span class="badge nv">N/A</span></td><td>No endpoints in the library. Audit-row immutability is enforced by EF guards and the SQL grant script (SQL Server tests ran).</td><td>none</td></tr>
+<tr><td>4</td><td>Input handling and injection</td><td><span class="badge ok">Pass</span></td><td>All queries are LINQ and parameterised. The correlation header is validated, and now ignored by default (<code>AspNetCoreAuditOptions.cs:32</code>). Exceptions from user <code>ToString()</code> are contained.</td><td>none</td></tr>
+<tr><td>5</td><td>Output and web surface</td><td><span class="badge ok">Pass</span></td><td>The middleware only echoes the resolved correlation id, which is validated or generated.</td><td>none</td></tr>
+<tr><td>6</td><td>Network and SSRF</td><td><span class="badge nv">N/A</span></td><td>No outbound calls.</td><td>none</td></tr>
+<tr><td>7</td><td>Cryptography</td><td><span class="badge ok">Pass</span></td><td>Id randomness comes from <code>RandomNumberGenerator</code> (<code>AuditIdGenerator.cs</code>). Ids are not used as secrets.</td><td>none</td></tr>
+<tr><td>8</td><td>Data protection and privacy</td><td><span class="badge ok">Pass</span></td><td>Sensitive names are masked by default and the list was extended. Event 1107 logs the count and correlation id, not record contents.</td><td>AUD-008 (size only)</td></tr>
+<tr><td>9</td><td>Dependencies and supply chain</td><td><span class="badge ok">Pass</span></td><td><code>dotnet list package --vulnerable</code>: none, for both projects. EF Core is bounded to <code>[10.0.12, 11.0.0)</code>. CI actions are pinned by SHA and publishing uses OIDC (unchanged from the previous round). Lock files were deliberately not enabled; the reason is documented.</td><td>none</td></tr>
+<tr><td>10</td><td>Containers and IaC</td><td><span class="badge ok">Pass</span></td><td>The CI SQL Server image is pinned by digest and its password is generated at run time (unchanged).</td><td>none</td></tr>
+<tr><td>11</td><td>Denial of service and abuse</td><td><span class="badge part">Finding (Low)</span></td><td>An audit row can grow to about <code>MaxValueLength</code>² characters (P9). <code>BulkOperationMaxRows</code> is available.</td><td>AUD-008</td></tr>
+<tr><td>12</td><td>Logging and audit</td><td><span class="badge part">Finding (Medium)</span></td><td>The audit trail can misattribute a bulk key permutation (P7). New Critical 1107 and Warning 1108 events are good alerting hooks.</td><td>AUD-006, AUD-007</td></tr>
+<tr><td>13</td><td>Technology-specific (EF Core / DB)</td><td><span class="badge ok">Pass</span></td><td>Interceptor ordering is enforced. The transaction is released on all exit paths (tests). The immutability script refuses <code>db_owner</code> (SQL Server tests ran).</td><td>none</td></tr>
+</table></div>
+<p><b>Secret-scan result:</b> no dedicated tool (gitleaks/trufflehog) was available, so I grepped the working tree and <code>git log -p</code> for common patterns: 0 real secrets. The test-only SQL Server password used in this review was generated at run time, never printed, and deleted afterwards.</p>
+</section>
+
+<!-- 6 -->
+<section id="s6">
+<h2>6. Positive observations</h2>
+<ul>
+<li>All five previous findings were reproduced, fixed and covered by named regression tests. I re-ran the original probes and the fixes hold (§4.1).</li>
+<li>The new <code>EnsureRunsLast</code> check (<code>AuditSaveChangesInterceptor.cs:992-1020</code>) turns a silent hazard into a clear configuration error that names the offending interceptors: a later <code>SavingChanges</code> interceptor that throws would otherwise leave the audit transaction open. The README explains the required order with an example.</li>
+<li>The fail-open handler guard (<code>:1026-1048</code>) is correct: the exception is swallowed, the failure is logged at Critical with the count and correlation id but not the contents, and the caller's token is not passed after commit.</li>
+<li>Id generation is grounded in a measurement. The developer reports SQL Server fragmentation falling from 99% to 1%, and the v7 generator follows RFC 9562 method 1 with a counter.</li>
+<li>The cascade-delete limitation is documented honestly and comes with a working remedy and tests for both behaviours.</li>
+<li>The breaking default changes are versioned as 4.0.0, with the reasoning recorded in <code>Directory.Build.props</code> and <code>IMPLEMENTATION-NOTES.md</code> §20.</li>
+<li>Build has 0 warnings with analyzers on, and 284/284 tests pass on a real SQL Server with none skipped.</li>
+</ul>
+</section>
+
+<!-- 7 -->
+<section id="s7">
+<h2>7. Testing results and validation gaps</h2>
+<div class="tbl"><table>
+<tr><th>Command</th><th>Result</th></tr>
+<tr><td><code>dotnet build -c Release</code></td><td>Build succeeded, 0 warnings, 0 errors, 5.65 s</td></tr>
+<tr><td><code>dotnet test -c Release --no-build</code> with <code>SIMFORM_AUDITING_TEST_SQLSERVER</code> set to a disposable SQL Server 2022 container (<code>&lt;DB_HOST&gt;</code>)</td><td>Passed: 284, Failed: 0, Skipped: 0, 8 s</td></tr>
+<tr><td><code>dotnet list Simform.Data.Auditing.slnx package --vulnerable</code></td><td>No vulnerable packages in either project</td></tr>
+<tr><td><code>sqllocaldb start MSSQLLocalDB</code></td><td>Failed on the review machine ("SQL Server process failed to start"), so I used a container instead</td></tr>
+</table></div>
+<h3>Probes</h3>
+<p>Scratch project (outside the repo; no submitted file was modified): <code>C:\Users\dharvi\AppData\Local\Temp\claude\f295ca814876d39a\99222ea5-a5b7-4b30-8708-ec3802f89561\scratchpad\probes\</code> (<code>Program.cs</code>, <code>Probes.csproj</code>). It references the library by project reference. The SQL Server connection string is read from <code>SIMFORM_AUDITING_TEST_SQLSERVER</code>.</p>
+<div class="tbl"><table>
+<tr><th>Probe</th><th>Purpose</th><th>Result this round</th></tr>
+<tr><td>P1</td><td>Bulk update changes a key (SQLite)</td><td>Rolled back with <code>InvalidOperationException</code></td></tr>
+<tr><td>P2</td><td>DB cascade delete of unloaded children</td><td>Children deleted, only Parent audited (now documented)</td></tr>
+<tr><td>P3</td><td><code>AsNoTracking</code> bulk on a shadow FK</td><td>Update 2 / delete 2, correct records</td></tr>
+<tr><td>P4</td><td>Fail-open, handler throws</td><td>Returns normally, row committed</td></tr>
+<tr><td>P5</td><td>P1 on SQL Server</td><td>Rolled back with <code>InvalidOperationException</code></td></tr>
+<tr><td>P6</td><td><code>AsNoTracking</code> without shadow properties (control)</td><td>Correct record</td></tr>
+<tr><td>P7 (new)</td><td>Key swap via bulk update (SQLite, SQL Server)</td><td>SQLite: unique constraint error. SQL Server: committed with misattributed records (AUD-006)</td></tr>
+<tr><td>P8 (new)</td><td>SQL Server-sequential ids across two processes</td><td>Not ordered across processes (AUD-007)</td></tr>
+<tr><td>P9 (new)</td><td>Collection size vs <code>MaxValueLength</code></td><td>625 chars at a limit of 16 (AUD-008)</td></tr>
+</table></div>
+<h3 id="s7-1">7.1 External demo, end to end</h3>
+<p>Setup, all in the scratchpad (no repository file changed): <code>dotnet pack</code> into a scratch feed, a copy of <code>Demo/</code> whose <code>nuget.config</code> points at that feed, and an isolated NuGet cache, so the demo used exactly the 4.0.0 package built from <code>608b157</code>. The database was a disposable SQL Server 2022 container, with the connection string passed as <code>ConnectionStrings__Hr</code> at run time (host <code>&lt;DB_HOST&gt;</code>, password generated and never stored). The demo solution built with 0 warnings and 0 errors, and migrations applied on startup.</p>
+<div class="tbl"><table>
+<tr><th>Step (demo README)</th><th>Result</th></tr>
+<tr><td>Create Department + Employee (alice, <code>walkthrough-1</code>)</td><td><span class="badge ok">Pass</span> 2 Added records, user <code>alice@example.com</code>, correlation <code>walkthrough-1</code></td></tr>
+<tr><td>Update the employee's salary</td><td><span class="badge ok">Pass</span> HTTP 204; Modified record with old and new values of only the changed columns; <code>Salary</code> is <code>"***"</code></td></tr>
+<tr><td>Delete the employee</td><td><span class="badge ok">Pass</span> HTTP 204; Deleted record with the full old values and no new values</td></tr>
+<tr><td>Batch of 2 employees (bob, <code>walkthrough-batch</code>)</td><td><span class="badge ok">Pass</span> 2 Added records sharing one correlation id, user <code>bob@example.com</code></td></tr>
+<tr><td>Entity history <code>/api/audits/Employee/1</code></td><td><span class="badge ok">Pass</span> Deleted, Modified, Added (newest first)</td></tr>
+<tr><td>Unauthenticated write</td><td><span class="badge ok">Pass</span> user <code>null</code>, generated correlation id</td></tr>
+<tr><td>Production mode: <code>/api/audits</code> and <code>/swagger</code></td><td><span class="badge ok">Pass</span> both 404</td></tr>
+<tr><td>Production mode: faked <code>X-Dev-User</code> and <code>X-Correlation-ID: walkthrough-1</code></td><td><span class="badge ok">Pass</span> both ignored: user <code>null</code>, new correlation id echoed; the <code>walkthrough-1</code> group still holds 4 records</td></tr>
+</table></div>
+<h3 id="s7-2">7.2 Package installability</h3>
+<ul>
+<li><b>4.0.0 package contents:</b> id, version, authors, MIT licence expression, README, project URL, a repository link pinned to commit <code>608b157</code>, and tags. One dependency, <code>Microsoft.EntityFrameworkCore [10.0.12, 11.0.0)</code>, plus a framework reference to <code>Microsoft.AspNetCore.App</code>. The package contains the DLL with its XML docs, and a separate symbols package is produced.</li>
+<li><b>nuget.org:</b> the published versions are <code>0.1.0</code>, <code>1.0.0</code> and <code>2.0.0</code>. A new console project whose only package source is nuget.org restored <code>Simform.Data.Auditing</code> 2.0.0 and built. Versions 3.0.0, 3.1.0 and 4.0.0 have not been published. Publishing is an irreversible, outward-facing step that runs through the repository's OIDC release workflow, so it was not done in this review.</li>
+</ul>
+<h3>Gaps</h3>
+<ul>
+<li>No test covers a key <em>permutation</em> in a bulk update; the new test only covers a key change that leaves old keys missing.</li>
+<li>Id-ordering tests run in a single process, so cross-process ordering is untested.</li>
+<li>No test caps the total size of a serialized collection.</li>
+<li>I did not run the test run without SQL Server this round, so the README's "263 pass, 21 skip" claim is <span class="badge nv">Not verified</span>.</li>
+<li>Not exercised: the README's bulk-performance timings, and the nuget.org trusted-publishing policy and branch protection. 4.0.0 is not on nuget.org yet (§7.2).</li>
+</ul>
+</section>
+
+<!-- 8 -->
+<section id="s8">
+<h2>8. Quality evaluation (domain-specific)</h2>
+<p>An evaluation set built from the invariants in §2. Expected behaviours come from the README and code contracts; no numeric targets are invented.</p>
+<div class="tbl"><table>
+<tr><th>Scenario</th><th>Expected behaviour</th><th>Metric</th><th>How to measure</th></tr>
+<tr><td>Tracked insert/update/delete across entity shapes</td><td>Exactly one truthful record per changed row (I1)</td><td>Records ÷ changed rows = 1; field-level diff matches the DB</td><td>Integration suite on each supported provider</td></tr>
+<tr><td>Bulk update with a non-key setter</td><td>One Modified record per row, with old and new from the same row</td><td>Mismatched pairs = 0</td><td>P3/P6-style probes on SQL Server</td></tr>
+<tr><td>Bulk update with any key setter (change, swap, rotation)</td><td>Refused, nothing committed (I1, I2)</td><td>Rows changed = 0; records = 0</td><td>P1, P5, P7 on SQL Server</td></tr>
+<tr><td>Fail-closed with the sink down</td><td>Business write rolled back (I2)</td><td>Committed rows = 0</td><td>Existing SQL Server test</td></tr>
+<tr><td>Fail-open with the sink and handler down</td><td>Save succeeds; Critical 1107 logged (I3)</td><td>Caller exceptions = 0; event 1107 count</td><td>P4 plus a log assertion</td></tr>
+<tr><td>Sensitive property names</td><td>Values masked (I4)</td><td>Clear-text secret occurrences in OldValues/NewValues = 0</td><td>Scan audit rows after the suite</td></tr>
+<tr><td>Direct edit of audit rows</td><td>Refused by EF; refused by DB grants (I5)</td><td>Successful UPDATE/DELETE on audit rows = 0</td><td>Immutability script tests</td></tr>
+<tr><td>Client-supplied correlation header</td><td>Ignored unless opted in (I6)</td><td>Adopted headers with default options = 0</td><td>Middleware tests</td></tr>
+<tr><td>Multi-instance writes on SQL Server</td><td>Ids append to the clustered key</td><td>Index fragmentation % and page count after N inserts from K processes</td><td><code>sys.dm_db_index_physical_stats</code> after a multi-process load run</td></tr>
+<tr><td>Large primitive collections</td><td>Recorded value bounded by the configured limit</td><td>Max <code>len(NewValues)</code> per property</td><td>P9 with the default limit</td></tr>
+</table></div>
+</section>
+
+<!-- 9 -->
+<section id="s9">
+<h2>9. Prioritised remediation plan</h2>
+<div class="tbl"><table>
+<tr><th>Phase</th><th>Recommendation</th><th>Findings</th><th>Expected outcome</th><th>Definition of done</th></tr>
+<tr><td><b>1. Must fix</b> <span class="badge ok">Done</span></td><td>Refuse key setters before executing an audited bulk update; keep the post-write <code>missing</code> check as a backstop</td><td>AUD-006</td><td>No bulk update can write a record pairing two different rows</td><td>Swap and rotation tests on SQL Server throw, leave rows unchanged and write 0 records</td></tr>
+<tr><td><b>2. Should fix</b></td><td>Clock-tracking counter for SQL Server-sequential ids, or correct the cross-process claim in the code and docs</td><td>AUD-007</td><td>Ids ordered by time across instances, or docs that match behaviour</td><td>The P8 re-run sorts in creation order, or the docs state per-process ordering</td></tr>
+<tr><td><b>2. Should fix</b></td><td>Total character budget for serialized collections</td><td>AUD-008</td><td><code>MaxValueLength</code> bounds every recorded value again</td><td>The P9 re-run gives a value of at most the limit plus the marker</td></tr>
+<tr><td><b>3. Nice to have</b></td><td>Add a gitleaks (or similar) step to CI, and a multi-process fragmentation check to the SQL Server tier</td><td>n/a</td><td>Automated secret scanning; scale-out evidence for the id scheme</td><td>CI job green with the scanner; fragmentation measured with 2 or more processes</td></tr>
+</table></div>
+<p>No exposed credentials were found, so no revoke-and-rotate step is needed.</p>
+</section>
+
+<!-- 10 -->
+<section id="s10">
+<h2>10. Developer feedback</h2>
+<p>This is a strong round. Every previous finding was reproduced, fixed and pinned with a test, and you went further than the review asked: the interceptor-ordering check and the fragmentation measurement are both real improvements. The remaining points are narrow.</p>
+<h3>Required</h3>
+<ul>
+<li><b>AUD-006:</b> the key-change guard infers the change after the write, so permutations slip through. Please detect key setters up front (see the options in the finding) and add a SQL Server swap test. SQLite cannot reproduce this case.</li>
+</ul>
+<h3>Recommended</h3>
+<ul>
+<li><b>AUD-007:</b> either make the SQL Server counter follow the clock, or correct "Across processes they are ordered by clock" in <code>AuditIdGenerator.cs:17</code> and in the docs.</li>
+<li><b>AUD-008:</b> give collections a total size budget, or document that the effective limit is about <code>MaxValueLength</code>².</li>
+</ul>
+<h3>Optional</h3>
+<ul>
+<li>Document <code>TimestampUtc</code>, not <code>Id</code>, as the chronological sort key for multi-instance deployments.</li>
+<li>Note in the 4.0.0 upgrade guide that the interceptor-order check fires on the first save, not at startup. Apps that add interceptors in <code>OnConfiguring</code> should run one save in their smoke tests.</li>
+</ul>
+<h3>For the next submission</h3>
+<ul>
+<li>Test output on SQL Server, including the new swap or rotation test.</li>
+<li>The re-run results of P7, P8 and P9 (the scratch probes can be copied into the test project).</li>
+</ul>
+</section>
+
+<!-- 11 -->
+<section id="s11">
+<h2>11. Acceptance checklist</h2>
+<div class="tbl"><table>
+<tr><th>Criterion</th><th>Status</th><th>Evidence or what is needed</th></tr>
+<tr><td>Builds with no warnings</td><td><span class="badge ok">Pass</span></td><td>0 warnings, 0 errors</td></tr>
+<tr><td>All tests pass on SQLite and SQL Server</td><td><span class="badge ok">Pass</span></td><td>284/284, none skipped (container)</td></tr>
+<tr><td>Previous round's findings resolved</td><td><span class="badge ok">Pass</span></td><td>§4.1: probes P1 to P6 re-run</td></tr>
+<tr><td>Every committed change has a truthful record (tracked path)</td><td><span class="badge ok">Pass</span></td><td>Suite; P2 (documented cascade limit)</td></tr>
+<tr><td>Every committed change has a truthful record (bulk path)</td><td><span class="badge ok">Pass</span></td><td>AUD-006 fixed: key setters, including swaps, are refused before running (§4.3)</td></tr>
+<tr><td>Fail-open never fails a committed save</td><td><span class="badge ok">Pass</span></td><td>P4</td></tr>
+<tr><td>No secrets in source or history</td><td><span class="badge ok">Pass</span></td><td>Grep scan, 0 hits</td></tr>
+<tr><td>No vulnerable dependencies</td><td><span class="badge ok">Pass</span></td><td><code>dotnet list package --vulnerable</code></td></tr>
+<tr><td>Safe ASP.NET Core defaults</td><td><span class="badge ok">Pass</span></td><td>Header untrusted by default</td></tr>
+<tr><td>Documentation matches behaviour</td><td><span class="badge ok">Pass</span></td><td>README, code comments and implementation notes updated with the AUD-006/007/008 fixes (§4.3)</td></tr>
+<tr><td>Demo runs end to end</td><td><span class="badge ok">Pass</span></td><td>§7.1: the packed 4.0.0 <code>.nupkg</code> was consumed by the separate demo solution against SQL Server 2022. The 7-step walkthrough gave the expected records, attribution, correlation and masking. Production mode hides the audit endpoints and Swagger and ignores faked user and correlation headers.</td></tr>
+<tr><td>Package installs from nuget.org</td><td><span class="badge part">Partial</span></td><td>§7.2: the 4.0.0 package is complete and installs from a package feed into a separate solution. On nuget.org the newest version is <b>2.0.0</b> (3.x and 4.0.0 were never published); 2.0.0 installs and builds from nuget.org alone. Still needed: publish 4.0.0 through the CI release workflow, then repeat the nuget.org-only install with version 4.0.0.</td></tr>
+</table></div>
+</section>
+
+<footer>
+<p><b>Redaction check:</b> before finishing, I searched this report for key/token/password/secret/connection-string patterns, private-key headers, loopback and any-address hosts, private IP ranges, internal hostnames and credentials embedded in URLs. Result: <b>no hits</b>; hosts are shown as <code>&lt;DB_HOST&gt;</code>. The test database password was generated at run time, never written to the report or probes, and deleted when the container was removed.</p>
+<p>Review round 4. Previous round: AUD-001 to AUD-005 (the developer refers to them as DAU-003, DAU-006, DAU-008, DAU-005 and DAU-010). Generated by an evidence-based review; every number above comes from a command run on 2026-11-23.</p>
+</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+try{if(window.mermaid){mermaid.initialize({startOnLoad:true,theme:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'default')});}}catch(e){}
+</script>
+</body>
+</html>

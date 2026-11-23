@@ -127,6 +127,40 @@ public sealed class SqlServerHardeningTests
         (await host.GetEntriesAsync()).ShouldNotContain(r => r.Action == AuditAction.Modified);
     }
 
+    [SqlServerFact]
+    public async Task An_audited_bulk_update_that_swaps_keys_is_refused_and_changes_nothing()
+    {
+        // SQL Server checks the primary key at the end of the statement, so a swap succeeds there (it
+        // fails row by row on SQLite). Every old key still exists afterwards, which is why the
+        // setters must be inspected before the update rather than inferred from it.
+        var prefix = $"swap-{Guid.NewGuid():N}-";
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+
+        await using var host = await SqlServerAuditingTestHost.CreateAsync();
+        await host.InScopeAsync(async db =>
+        {
+            db.Gadgets.Add(new Gadget { Id = first, Label = prefix + "first" });
+            db.Gadgets.Add(new Gadget { Id = second, Label = prefix + "second" });
+            await db.SaveChangesAsync();
+        });
+        var before = (await host.GetEntriesAsync()).Count;
+
+        await host.InScopeAsync(async (db, services) =>
+        {
+            var bulk = services.GetRequiredService<AuditedBulkOperations>();
+            var error = await Should.ThrowAsync<InvalidOperationException>(() => bulk.ExecuteUpdateAsync(
+                db.Gadgets.Where(g => g.Label.StartsWith(prefix)),
+                db,
+                s => s.SetProperty(g => g.Id, g => g.Id == first ? second : first)));
+            error.Message.ShouldContain("sets the key property");
+        });
+
+        (await host.InScopeAsync(db => db.Gadgets.SingleAsync(g => g.Id == first))).Label.ShouldBe(prefix + "first");
+        (await host.InScopeAsync(db => db.Gadgets.SingleAsync(g => g.Id == second))).Label.ShouldBe(prefix + "second");
+        (await host.GetEntriesAsync()).Count.ShouldBe(before);
+    }
+
     private static string Unique(int length)
     {
         var seed = Guid.NewGuid().ToString("N");

@@ -190,7 +190,7 @@ table — masked, not omitted, as
 | **Shadow properties** | Captured by default; they carry the foreign keys and timestamps that explain a change |
 | **Owned types** | Folded into the owner's snapshot — including when the owner itself is `Unchanged` |
 | **Complex types** | `ComplexProperty` values nested as JSON objects (changes reported as `Address.City`), `ComplexCollection` values as arrays |
-| **Primitive collections** | `List<string>`, `int[]` and other primitive-collection properties recorded as JSON arrays, old and new; more than `MaxValueLength` elements are cut with a marker that gives the real count |
+| **Primitive collections** | `List<string>`, `int[]` and other primitive-collection properties recorded as JSON arrays, old and new; an array longer than `MaxValueLength` characters is cut after its last whole element that fits, with a marker that gives the real count |
 | **Sensitive data** | Common secret names (`Password`, `Token`, `ApiKey`, `Secret`, `Pin`, `Otp`, `SecurityStamp`, …) and framework secret columns (ASP.NET Core Identity tokens, Data Protection keys) masked by default, matched by word (`UserPassword`, `ResetToken`, `client_secret`), plus model configuration or attributes per property; masked, not omitted, unless told otherwise |
 | **Exclusion** | `[AuditIgnore]`, `IsAuditIgnored()`, or `IgnoredEntities` / `IgnoredProperties` in configuration |
 | **JSON** | Naming policy, indentation, and serializer options for custom value types |
@@ -289,9 +289,11 @@ the row did not hold or attribute another session's change to the caller. A chan
 an owned or complex part is covered when the entity has a concurrency token (a `rowversion` is the
 simplest). A targeted row with unsaved in-memory edits is refused, so old values always come from
 the database. Set `AuditOptions.BulkOperationMaxRows` to cap how many rows one call may affect.
-An `ExecuteUpdate` whose setters change a key property is rolled back with an
-`InvalidOperationException`: the rows could not be re-read under their old keys, so they could not
-be audited — change keys through `SaveChanges` instead. The source query may be `AsNoTracking()`;
+An `ExecuteUpdate` whose setters assign a primary-key property is refused with an
+`InvalidOperationException` before anything is read or written — whether the key is set directly,
+through `EF.Property`, or as a swap whose new keys are the old ones in a different order: each row's
+new values are re-read under its old key, so a changed key cannot be audited truthfully. Change keys
+through `SaveChanges` instead. The source query may be `AsNoTracking()`;
 rows are loaded with tracking regardless, because shadow properties (foreign keys, timestamps) only
 have values on tracked entities.
 
@@ -355,9 +357,9 @@ Quick option reference:
 | `SensitiveEntityProperties` | Identity tokens, Data Protection keys | `"TypeName.PropertyName"` rules that mask a property because of the type declaring it (base types and generic definitions included), for secrets in generically named columns. Pre-populated with `AuditingDefaults.FrameworkSensitiveProperties`: `IdentityUserToken.Value` (authenticator keys, recovery codes) and `DataProtectionKey.Xml` (the key ring). |
 | `NonSensitivePropertyNames` | empty | Exact property names (case-insensitive) exempt from `SensitivePropertyNames`, for over-masked names like `TokenCount`. Does not override `[AuditMasked]` / `IsAuditMasked()`. |
 | `SensitiveBehavior` | `Mask` | `Mask` keeps the property with its value replaced by `MaskText` (`"***"`); `Omit` drops the property entirely. |
-| `MaxValueLength` | `8192` | Longest captured value; longer strings and byte arrays are truncated with a marker (byte arrays also record their original length), never splitting a surrogate pair. At least `AuditOptions.MinimumMaxValueLength` (16). |
+| `MaxValueLength` | `8192` | Longest captured value; longer strings and byte arrays are truncated with a marker (byte arrays also record their original length), never splitting a surrogate pair. For a primitive collection it bounds the whole JSON array: whole elements are kept in order while they fit, then a marker gives the real item count. At least `AuditOptions.MinimumMaxValueLength` (16). |
 | `BulkOperationMaxRows` | `null` | Most rows one `AuditedBulkOperations` call may affect; over it, the call throws before changing anything. `null` = no limit. Must be greater than zero when set. |
-| `IdGeneration` | `Automatic` | How `AuditEntry.Id` is generated. `Automatic` picks `SqlServerSequential` on the SQL Server provider — SQL Server sorts a `uniqueidentifier` by its last six bytes first, so a plain version 7 GUID fragmented the clustered key to 99% in testing — and `Version7` (RFC 9562, with a counter so ids within one millisecond still increase) everywhere else. Either way ids sort in creation order. |
+| `IdGeneration` | `Automatic` | How `AuditEntry.Id` is generated. `Automatic` picks `SqlServerSequential` on the SQL Server provider — SQL Server sorts a `uniqueidentifier` by its last six bytes first, so a plain version 7 GUID fragmented the clustered key to 99% in testing — and `Version7` (RFC 9562, with a counter so ids within one millisecond still increase) everywhere else. Either way ids sort in creation order, also across several app instances (both schemes follow the clock, to within the instances' clock skew). |
 
 Options are validated at startup (`ValidateOnStart`): `MaxValueLength` below 16, a non-positive `BulkOperationMaxRows`, a null `MaskText` or
 name list, an undefined enum value, or — for the ASP.NET Core options — an empty `CorrelationHeader`
@@ -378,7 +380,7 @@ test suite, packing and publishing a new version — rather than just consuming 
 |---|---|---|
 | [nuget/Simform.Data.Auditing/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/nuget/Simform.Data.Auditing) | The whole package. Core auditing (EF Core + one `PackageReference`, no provider package, no `.Relational`) plus built-in ASP.NET Core integration under the `Simform.Data.Auditing.AspNetCore` namespace, via `FrameworkReference` so it adds no extra NuGet dependencies. Was two packages through `1.0.0`; merged into one at `2.0.0` — see [docs/IMPLEMENTATION-NOTES.md](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/blob/main/docs/IMPLEMENTATION-NOTES.md) §12 for the trade-off. | yes |
 | [Demo/Simform.Data.Auditing.ExternalDemo.Api/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/Demo/Simform.Data.Auditing.ExternalDemo.Api) | A **separate solution**, consuming the package as an ordinary NuGet `PackageReference` from a local feed — proves the packed `.nupkg` is actually installable. Department/Employee HR API, MVC controllers, Swagger. | no |
-| [tests/Simform.Data.Auditing.Tests/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/tests/Simform.Data.Auditing.Tests) | 284 tests: 263 behavioural on SQLite in-memory (proves the core has no SQL Server coupling) + 21 integration tests re-run against real SQL Server (LocalDB by default; set `SIMFORM_AUDITING_TEST_SQLSERVER` to another instance name for Windows authentication, or to a full connection string without a database name for SQL authentication). | no |
+| [tests/Simform.Data.Auditing.Tests/](https://github.com/dotnet-simformsolutions/Automated-Data-Auditing-Compliance-Engine-for-EF-Core/tree/main/tests/Simform.Data.Auditing.Tests) | 291 tests: 269 behavioural on SQLite in-memory (proves the core has no SQL Server coupling) + 22 integration tests re-run against real SQL Server (LocalDB by default; set `SIMFORM_AUDITING_TEST_SQLSERVER` to another instance name for Windows authentication, or to a full connection string without a database name for SQL authentication). | no |
 
 `samples/Simform.Data.Auditing.Demo.Api/` — the in-repo, `ProjectReference`-based demo that exercised
 each hard case individually (composite keys, owned types, sensitive properties, bulk operations) —
@@ -389,7 +391,7 @@ see [docs/IMPLEMENTATION-NOTES.md](https://github.com/dotnet-simformsolutions/Au
 
 ```bash
 dotnet build                         # 0 warnings, 0 errors
-dotnet test                          # 284 passing (with no SQL Server reachable: 263 pass, 21 skip cleanly)
+dotnet test                          # 291 passing (with no SQL Server reachable: 269 pass, 22 skip cleanly)
 dotnet pack -c Release -o artifacts  # Simform.Data.Auditing.4.0.0.nupkg/.snupkg
 
 # External-consumer demo — a separate solution; see Demo/.../README.md

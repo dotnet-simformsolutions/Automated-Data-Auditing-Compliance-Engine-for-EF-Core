@@ -21,13 +21,14 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>efcore;entity-framework;audit;auditing;audit-trail;interceptor</PackageTags>
 
-    <!-- 4.0.0: review fixes (IMPLEMENTATION-NOTES.md §19-§20). Major because defaults change what
+    <!-- 4.0.0: review fixes (IMPLEMENTATION-NOTES.md §19-§21). Major because defaults change what
          consumers see: a SaveChanges interceptor registered after auditing is refused
          (AuditingConfigurationException); TrustInboundCorrelationHeader defaults to false; on SQL
          Server AuditEntry ids are SQL Server-sequential rather than version 7 (AuditOptions.
          IdGeneration). Also: primitive collections recorded as arrays, key-changing audited bulk
-         updates rolled back, failure-handler exceptions no longer fail a committed save, more
-         secret names masked by default. No schema change.
+         updates refused before they run (§21), failure-handler exceptions no longer fail a committed
+         save, more secret names masked by default, sequential ids ordered across instances, and
+         MaxValueLength bounding whole collections (§21). No schema change.
          3.1.0: review fixes (IMPLEMENTATION-NOTES.md §18). Over-long keys, names and correlation ids
          are fitted to their columns instead of failing the write; audited bulk operations match on
          the values they read and run in bounded chunks; shared-options contexts (pooling, singleton

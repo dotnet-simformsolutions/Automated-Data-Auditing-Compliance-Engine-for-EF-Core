@@ -144,7 +144,84 @@ public sealed class AuditedBulkOperations(
             return await source.ExecuteUpdateAsync(setters, cancellationToken).ConfigureAwait(false);
         }
 
+        EnsureSettersLeaveKeysAlone(setters, plan.KeyProperties);
         return await RunAsync(source, context, plan, setters, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Refuses, before anything is read or written, setters that assign a primary-key property.
+    /// </summary>
+    /// <remarks>
+    /// The new values are read back by each row's old key. A setter that changes keys breaks that
+    /// pairing, and when the new keys are a permutation of the old ones (a swap, a rotation) every
+    /// old key still finds a row — a <i>different</i> row — so a check after the write cannot tell.
+    /// The setters are therefore inspected first: the caller's delegate is run once against a
+    /// throwaway builder (it only records expressions) and every target property is resolved.
+    /// <c>BuildSettersExpression</c> is public but marked internal to EF Core, hence EF1001; the
+    /// shape it returns is pinned by <c>AuditCompletenessTests</c>.
+    /// </remarks>
+    private static void EnsureSettersLeaveKeysAlone<TEntity>(
+        Action<UpdateSettersBuilder<TEntity>> setters,
+        IReadOnlyList<IProperty> keyProperties)
+        where TEntity : class
+    {
+#pragma warning disable EF1001 // See remarks: the only way to see the setters before they run.
+        var probe = new UpdateSettersBuilder<TEntity>();
+        setters(probe);
+        var assignments = probe.BuildSettersExpression().Expressions;
+#pragma warning restore EF1001
+
+        foreach (var assignment in assignments)
+        {
+            if (assignment is not NewExpression { Arguments: [var target, ..] })
+            {
+                continue;
+            }
+
+            var name = SetterTargetName(target);
+            var key = keyProperties.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.Ordinal));
+            if (key is not null)
+            {
+                throw new InvalidOperationException(
+                    $"An audited bulk update on {typeof(TEntity).Name} sets the key property '{key.Name}'. "
+                    + "Nothing was changed: an update that changed the key of a row could not be audited, "
+                    + "because each row's new values are read back by its old key. Change keys through "
+                    + "SaveChanges, which audits the old row as Deleted and the new one as Added.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The name of the top-level property a setter targets (<c>e =&gt; e.Id</c>,
+    /// <c>e =&gt; (long)e.Id</c>, <c>e =&gt; EF.Property&lt;int&gt;(e, "Id")</c>), or
+    /// <see langword="null"/> for a nested path such as a complex property's member, which can never
+    /// be part of a primary key.
+    /// </summary>
+    private static string? SetterTargetName(Expression target)
+    {
+        while (target is UnaryExpression { NodeType: ExpressionType.Quote } quote)
+        {
+            target = quote.Operand;
+        }
+
+        if (target is not LambdaExpression { Parameters: [var entity] } lambda)
+        {
+            return null;
+        }
+
+        var body = lambda.Body;
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert)
+        {
+            body = convert.Operand;
+        }
+
+        return body switch
+        {
+            MemberExpression member when member.Expression == entity => member.Member.Name,
+            MethodCallExpression { Method: { Name: nameof(EF.Property), DeclaringType: var type }, Arguments: [var instance, ConstantExpression { Value: string name }] }
+                when type == typeof(EF) && instance == entity => name,
+            _ => null,
+        };
     }
 
     private AuditEntityPlan GetPlan<TEntity>(DbContext context) =>
@@ -250,9 +327,11 @@ public sealed class AuditedBulkOperations(
                     var refreshed = await RefreshAsync<TEntity>(context, plan, entries, callerTracked, cancellationToken)
                         .ConfigureAwait(false);
 
-                    // The counts matched inside the transaction, so a row the refresh cannot find by
-                    // its old key is one whose key the setters changed. Its record could not be built,
-                    // and committing without it would leave a change with no trace: roll back instead.
+                    // Backstop for EnsureSettersLeaveKeysAlone, which refuses key setters up front. The
+                    // counts matched inside the transaction, so a row the refresh cannot find by its
+                    // old key is one whose key changed anyway (a setter form the check could not
+                    // resolve). Its record could not be built, and committing without it would leave
+                    // a change with no trace: roll back instead.
                     var missing = before.Count(b => !refreshed.ContainsKey(b.Id));
                     if (missing > 0)
                     {
