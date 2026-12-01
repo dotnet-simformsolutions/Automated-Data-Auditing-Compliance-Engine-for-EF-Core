@@ -152,7 +152,10 @@ Resolution order, first hit wins:
    is `false`**, because a well-formed value is still caller-chosen and can reuse another request's
    id. Enable it only behind a gateway that sets the header and strips it from client requests.
 3. `Activity.Current`'s W3C trace id, which is what makes an audit record pivotable into a
-   distributed trace.
+   distributed trace. **A trace continued from an inbound `traceparent` is used only when
+   `TrustInboundTraceParent` is `true`; the default is `false`**, because that trace id is chosen by
+   the caller exactly like the header. Otherwise a version 7 GUID is generated for that request; the
+   trace id is still recorded in the `TraceId` column.
 4. `HttpContext.TraceIdentifier`.
 5. A freshly generated version 7 GUID.
 
@@ -275,6 +278,7 @@ builder.Services.AddDataAuditingForAspNetCore(
         o.CorrelationHeader = "X-Correlation-ID";              // default; shown for clarity
         o.EchoCorrelationHeader = true;
         o.TrustInboundCorrelationHeader = false;                // default; true only behind a gateway that sets the header
+        o.TrustInboundTraceParent = false;                      // default; true only behind a gateway that controls traceparent
 
         // The claim name configuration the spec asks for. Defaults already handle "sub" (raw JWT)
         // and its NameIdentifier-mapped form; this is what changing it for a different identity

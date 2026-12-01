@@ -23,6 +23,8 @@
     <!-- Real ASP.NET Core Identity / Data Protection entity types for the default masking rules. -->
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
+    <!-- Real hosting pipeline for the traceparent correlation tests. -->
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <!-- Pins the vulnerable transitive version from Microsoft.Data.SqlClient. See Directory.Packages.props. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <!-- Pins the vulnerable transitive version from Microsoft.AspNetCore.DataProtection. -->

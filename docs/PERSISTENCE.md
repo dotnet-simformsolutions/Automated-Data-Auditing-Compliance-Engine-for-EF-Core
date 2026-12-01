@@ -188,7 +188,9 @@ gives up single-transaction atomicity (§6) unless you accept a distributed tran
 `ICorrelationIdProvider` is called **once per `SaveChanges`**, and every entry in that batch shares
 the value. Under ASP.NET Core the chain is: `Activity.Current` trace id → `HttpContext.TraceIdentifier`
 → a generated version 7 GUID, with the inbound `X-Correlation-ID` header first in line only when
-`TrustInboundCorrelationHeader` is `true` (default `false`).
+`TrustInboundCorrelationHeader` is `true` (default `false`). A trace id continued from an inbound
+`traceparent` is used only when `TrustInboundTraceParent` is `true` (default `false`); otherwise that
+request gets a generated GUID as its correlation id, and the trace id is kept in `TraceId`.
 
 One request that calls `SaveChanges` three times produces three batches sharing one correlation id,
 which is the grouping you want: `WHERE CorrelationId = @id` returns everything that request changed,
@@ -196,9 +198,12 @@ across every entity type, in one query — served by `IX_AuditEntries_Correlatio
 
 The inbound header is attacker-controlled, which is why it is ignored by default: a well-formed value
 is still caller-chosen, so a caller could reuse another request's id and appear in its correlation
-group. ASP.NET Core already continues an inbound W3C `traceparent` into `Activity.Current`, so
-correlation across services works without trusting the header. Behind a gateway that sets the header
-and strips it from client requests, set `AspNetCoreAuditOptions.TrustInboundCorrelationHeader = true`;
+group. The same is true of `traceparent`: ASP.NET Core continues it into `Activity.Current`, so its
+trace id is just as caller-chosen, and it is not adopted as the correlation id by default either. The
+raw trace id is still stored in `TraceId`, so audit rows remain joinable to the distributed trace
+(`WHERE TraceId = @traceId`). Behind a gateway that sets the header and strips it from client
+requests, set `AspNetCoreAuditOptions.TrustInboundCorrelationHeader = true` (and, for trace context
+the gateway controls, `TrustInboundTraceParent = true`);
 the value is then length- and character-checked before being stored, so a caller sending rubbish gets
 a generated id instead of injecting it into an indexed column and into logs.
 
@@ -223,6 +228,14 @@ the worst way to lose it.
 | Ambient `TransactionScope` | Write into it, do not commit | The caller |
 | No transaction | The interceptor opens one | The interceptor, after the sink writes |
 | Provider has no transaction support | Degrade, log a warning once | Nobody — atomicity is not guaranteed, and the log says so |
+
+When the audit write fails under `FailClosed` inside a caller-owned transaction, the business rows are
+already in that transaction. With `AuditOptions.RollBackCallerTransactionOnFailure` (default `true`)
+the package rolls the caller's transaction back — including earlier work in it — before throwing
+`AuditWriteException`, so a caller that catches the exception and commits cannot keep un-audited rows:
+the commit throws instead (a `TransactionScope` is doomed and throws `TransactionAbortedException`).
+Audited bulk operations do the same. With the option off, the exception message says the transaction
+was not rolled back, and the caller must roll it back.
 
 So the business write and its audit entries commit together or not at all.
 

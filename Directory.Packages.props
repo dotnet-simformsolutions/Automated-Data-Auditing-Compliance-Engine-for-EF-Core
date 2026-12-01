@@ -32,6 +32,9 @@
          dependency is a minimum, so they run on whichever EF patch the leg selects. -->
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="$(ExtensionsVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="$(ExtensionsVersion)" />
+    <!-- Test-only: runs requests through the real ASP.NET Core hosting pipeline, which is what
+         continues an inbound traceparent into Activity.Current. -->
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="$(ExtensionsVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Extensions">

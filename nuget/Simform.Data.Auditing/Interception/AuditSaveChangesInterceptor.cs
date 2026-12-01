@@ -223,7 +223,7 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
             if (writeFailure is not null && _options.FailureMode == AuditFailureMode.FailClosed)
             {
                 LogFailedClosed(_logger, records.Count, writeFailure);
-                throw new AuditWriteException(FailClosedMessage, writeFailure);
+                throw new AuditWriteException(FailClosed(context, buffer.Lease, writeFailure), writeFailure);
             }
 
             try
@@ -311,7 +311,8 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
             if (writeFailure is not null && _options.FailureMode == AuditFailureMode.FailClosed)
             {
                 LogFailedClosed(_logger, records.Count, writeFailure);
-                throw new AuditWriteException(FailClosedMessage, writeFailure);
+                var message = await FailClosedAsync(context, buffer.Lease, writeFailure).ConfigureAwait(false);
+                throw new AuditWriteException(message, writeFailure);
             }
 
             try
@@ -1147,10 +1148,68 @@ public sealed partial class AuditSaveChangesInterceptor : SaveChangesInterceptor
         }
     }
 
+    /// <summary>
+    /// Prepares a fail-closed failure: when the caller owns the transaction, rolls it back (unless
+    /// configured not to), and returns the message that says what happened to it.
+    /// </summary>
+    /// <remarks>
+    /// An owned transaction is rolled back by the <c>finally</c> block. A caller-owned one already
+    /// holds the business rows, and only rolling it back stops a caller that catches the exception
+    /// and commits from keeping changes with no audit records.
+    /// </remarks>
+    private string FailClosed(DbContext context, AuditTransactionLease lease, Exception writeFailure)
+    {
+        if (lease.OwnsTransaction || !lease.IsTransactional)
+        {
+            return FailClosedMessage;
+        }
+
+        if (!_options.RollBackCallerTransactionOnFailure)
+        {
+            return FailClosedCallerTransactionKeptMessage;
+        }
+
+        var rolledBack = CallerTransaction.TryRollBack(context, writeFailure, out var rollbackFailure);
+        LogRollbackFailure(rollbackFailure);
+        return rolledBack ? FailClosedCallerTransactionRolledBackMessage : FailClosedCallerTransactionKeptMessage;
+    }
+
+    /// <inheritdoc cref="FailClosed"/>
+    private async ValueTask<string> FailClosedAsync(DbContext context, AuditTransactionLease lease, Exception writeFailure)
+    {
+        if (lease.OwnsTransaction || !lease.IsTransactional)
+        {
+            return FailClosedMessage;
+        }
+
+        if (!_options.RollBackCallerTransactionOnFailure)
+        {
+            return FailClosedCallerTransactionKeptMessage;
+        }
+
+        var (rolledBack, rollbackFailure) = await CallerTransaction
+            .TryRollBackAsync(context, writeFailure)
+            .ConfigureAwait(false);
+        LogRollbackFailure(rollbackFailure);
+        return rolledBack ? FailClosedCallerTransactionRolledBackMessage : FailClosedCallerTransactionKeptMessage;
+    }
+
     private const string FailClosedMessage =
         "Audit records could not be written. The change was rolled back because auditing is "
         + "configured as fail-closed. Set AuditOptions.FailureMode to FailOpen, together with an "
         + "IAuditFailureHandler, if the application should keep serving requests instead.";
+
+    private const string FailClosedCallerTransactionRolledBackMessage =
+        "Audit records could not be written. Auditing is configured as fail-closed and the save ran "
+        + "inside a transaction owned by the caller, so that transaction was rolled back, including "
+        + "any earlier work in it, and can no longer be committed. Start a new transaction to retry. "
+        + "Set AuditOptions.FailureMode to FailOpen, together with an IAuditFailureHandler, if the "
+        + "application should keep serving requests instead.";
+
+    private const string FailClosedCallerTransactionKeptMessage =
+        "Audit records could not be written. Auditing is configured as fail-closed, but the save ran "
+        + "inside a transaction owned by the caller, which was NOT rolled back. Roll it back: "
+        + "committing it would keep changes that have no audit records.";
 
     [LoggerMessage(
         EventId = 1100,

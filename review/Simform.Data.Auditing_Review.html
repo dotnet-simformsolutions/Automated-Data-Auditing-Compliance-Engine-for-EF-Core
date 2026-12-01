@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simform.Data.Auditing Review</title>
+<style>
+:root{
+  --bg:#ffffff;--fg:#1b1f24;--muted:#57606a;--card:#f6f8fa;--border:#d0d7de;--code:#f3f4f6;--link:#0b5cad;
+  --crit-bg:#fde2e1;--crit-fg:#8a1c17;--high-bg:#fde8d7;--high-fg:#8a3a07;--med-bg:#fff4c2;--med-fg:#6b5200;
+  --low-bg:#e3eefc;--low-fg:#1d4f91;--ok-bg:#dcf5e3;--ok-fg:#1a6b34;--nv-bg:#ececec;--nv-fg:#444;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1318;--fg:#e6edf3;--muted:#9aa5b1;--card:#161b22;--border:#30363d;--code:#1c2128;--link:#6cb6ff;
+    --crit-bg:#4a1614;--crit-fg:#ffb3ad;--high-bg:#4a2a10;--high-fg:#ffc999;--med-bg:#3f3407;--med-fg:#f5dc7a;
+    --low-bg:#14304f;--low-fg:#a8cbff;--ok-bg:#12351f;--ok-fg:#8fe0a8;--nv-bg:#2a2f36;--nv-fg:#c9d1d9;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1318;--fg:#e6edf3;--muted:#9aa5b1;--card:#161b22;--border:#30363d;--code:#1c2128;--link:#6cb6ff;
+  --crit-bg:#4a1614;--crit-fg:#ffb3ad;--high-bg:#4a2a10;--high-fg:#ffc999;--med-bg:#3f3407;--med-fg:#f5dc7a;
+  --low-bg:#14304f;--low-fg:#a8cbff;--ok-bg:#12351f;--ok-fg:#8fe0a8;--nv-bg:#2a2f36;--nv-fg:#c9d1d9;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:1.7rem;margin:.2em 0}
+h2{font-size:1.3rem;margin-top:2.2em;padding-top:.6em;border-top:1px solid var(--border)}
+h3{font-size:1.08rem;margin:1.6em 0 .4em}
+a{color:var(--link)}
+.sub{color:var(--muted);margin:0 0 .3em}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:16px 0}
+.meta div,.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.meta b{display:block;font-size:.78rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.crit{background:var(--crit-bg);color:var(--crit-fg)}.high{background:var(--high-bg);color:var(--high-fg)}
+.med{background:var(--med-bg);color:var(--med-fg)}.low{background:var(--low-bg);color:var(--low-fg)}
+.ok{background:var(--ok-bg);color:var(--ok-fg)}.nv{background:var(--nv-bg);color:var(--nv-fg)}
+.table-wrap{overflow-x:auto;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{border:1px solid var(--border);padding:6px 8px;vertical-align:top;text-align:left}
+th{background:var(--card)}
+code{background:var(--code);padding:1px 4px;border-radius:4px;font-size:.88em;word-break:break-word}
+pre{background:var(--code);border:1px solid var(--border);border-radius:6px;padding:10px;overflow-x:auto;font-size:.84rem;line-height:1.45}
+pre code{background:none;padding:0}
+.finding{border:1px solid var(--border);border-radius:10px;padding:4px 16px 12px;margin:18px 0;background:var(--bg)}
+.finding h3{margin-top:12px}
+dl.f{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin:0}
+dl.f dt{font-weight:600;color:var(--muted)}
+dl.f dd{margin:0;min-width:0}
+@media (max-width:640px){dl.f{grid-template-columns:1fr}dl.f dt{margin-top:8px}}
+nav.toc ol{columns:2;column-gap:32px;padding-left:20px}
+@media (max-width:640px){nav.toc ol{columns:1}}
+.rating{font-size:1.05rem}
+footer{margin-top:40px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--border);padding-top:12px}
+.mermaid{background:var(--card)}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Simform.Data.Auditing: code and security review</h1>
+<p class="sub">Full review of the EF Core 10 automatic-auditing NuGet package (v4.0.0) and its external-consumer demo API</p>
+
+<div class="meta">
+  <div><b>Submission</b>Automated-Data-Auditing-Compliance-Engine-for-EF-Core, HEAD <code>1b286f7</code> (package 4.0.0)</div>
+  <div><b>Review date</b>2026-12-01</div>
+  <div><b>Build</b><code>dotnet build -c Release</code>: succeeded, 0 warnings, 0 errors (36.6 s)</div>
+  <div><b>Tests</b><code>dotnet test</code>: 291 total, 269 passed, 0 failed, 22 skipped (SQL Server tier unreachable)</div>
+</div>
+
+<nav class="toc card">
+<b>Contents</b>
+<ol>
+  <li><a href="#exec">Executive summary</a></li>
+  <li><a href="#arch">Architecture and implementation overview</a></li>
+  <li><a href="#components">Component assessment</a></li>
+  <li><a href="#findings">Detailed findings</a></li>
+  <li><a href="#security">Security review summary</a></li>
+  <li><a href="#positive">Positive observations</a></li>
+  <li><a href="#testing">Testing results and validation gaps</a></li>
+  <li><a href="#quality">Quality evaluation (domain-specific)</a></li>
+  <li><a href="#plan">Prioritised remediation plan</a></li>
+  <li><a href="#feedback">Developer feedback</a></li>
+  <li><a href="#checklist">Acceptance checklist</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ 1 -->
+<h2 id="exec">1. Executive summary</h2>
+
+<p class="rating"><b>Overall rating:</b> <span class="badge med">Acceptable with improvements</span></p>
+<p>This is a careful, well-engineered library. Many reviews have hardened it already: the transaction lifecycle, two-phase capture, fail-closed default, column fitting, masking and immutability layers all hold up under the test suite and in my probes. I found no Critical or High defects. Five probes, all reproduced, show that some of the package's documented guarantees are narrower than the docs say. Each gap sits at an edge: the correlation-id trust model, caller-owned transactions, and the audited bulk-operation path. These are worth fixing before the next release because the package sells itself on exactly these guarantees.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Question</th><th>Answer</th></tr>
+<tr><td>Is the core workflow correct?</td><td><b>SaveChanges path: Yes.</b> Verified by 269 passing tests on SQLite and by probe C (correct <code>ChangedColumns</code>, old/new values and enricher metadata). <b>Audited bulk operations: Partly.</b> Rows and transactions are handled correctly, but the records differ in shape and policy from interceptor records (<a href="#AUD-003">AUD-003</a>, <a href="#AUD-004">AUD-004</a>, <a href="#AUD-005">AUD-005</a>). <b>SQL Server behaviour: Not verified</b> locally (22 tests skipped).</td></tr>
+<tr><td>Security posture</td><td>No exposed secrets in the tree or git history (pattern scan, redacted). CI and publishing are hardened. One confirmed integrity gap: under the default configuration a caller can still choose its correlation id through <code>traceparent</code> (<a href="#AUD-001">AUD-001</a>). The demo has no authentication, which is in its documented scope.</td></tr>
+<tr><td>Strongest aspects</td><td>Transaction ownership and release on every failure route. Fail-closed default that detaches unpersisted entities. A sink that writes only audit rows through <code>IDatabase</code>. Value-matched audited bulk writes. Default secret-name masking. Honest docs on what is not covered (cascade deletes, raw SQL). Supply-chain hygiene in CI.</td></tr>
+<tr><td>Most important defects</td><td><a href="#AUD-001">AUD-001</a> correlation id still caller-controlled by default. <a href="#AUD-002">AUD-002</a> fail-closed can commit un-audited business rows inside a caller-owned transaction. <a href="#AUD-004">AUD-004</a> suppressed bulk operations leave no trace. <a href="#AUD-005">AUD-005</a> bulk-update records lack <code>ChangedColumns</code> and enricher metadata.</td></tr>
+<tr><td>Suitability</td><td><b>Demo / internal experiment:</b> yes. <b>Further development:</b> yes, a sound base. <b>Production:</b> yes for the SaveChanges path once AUD-001 and AUD-002 are fixed or prominently documented, and once the SQL Server tier is green in CI. The prerequisites in the next row are deployment work, not defects.</td></tr>
+<tr><td>Production prerequisites (not defects)</td><td>Apply <code>docs/sql/audit-immutability.sql</code> with a runtime login that is not <code>db_owner</code>. Authenticated <code>ICurrentUserProvider</code> source. An authorization policy on any audit-reading endpoint. Retention/purge job under separate DB permissions. Legal sign-off on the licence (flagged by the author in <code>nuget/Directory.Build.props</code>).</td></tr>
+</table></div>
+
+<!-- ============================================================ 2 -->
+<h2 id="arch">2. Architecture and implementation overview</h2>
+
+<h3>Domain profile</h3>
+<ul>
+  <li><b>What it is:</b> a reusable NuGet package for .NET teams. It turns every <code>Added</code>/<code>Modified</code>/<code>Deleted</code> entity passing through EF Core <code>SaveChanges</code> into an append-only <code>AuditEntry</code> row (user, time, entity, key, old/new JSON, correlation id). An external demo HR API consumes it from a local feed.</li>
+  <li><b>Main scenarios:</b> (1) automatic capture on <code>SaveChanges[Async]</code>; (2) audited set-based <code>ExecuteUpdate</code>/<code>ExecuteDelete</code> via <code>AuditedBulkOperations</code>; (3) reading the trail by entity or by correlation id.</li>
+  <li><b>Trust boundaries:</b> HTTP request data (claims from the host's authentication, <code>X-Correlation-ID</code>, <code>traceparent</code>). Application code, which can open transactions, suppress auditing, or run raw SQL. Consumer-supplied extension points (providers, enrichers, sinks, failure handlers). The database principal.</li>
+  <li><b>Assets:</b> completeness and integrity of the audit trail, correct attribution (user, correlation), confidentiality of masked values, and availability of business writes.</li>
+  <li><b>Technology:</b> EF Core 10 interceptors (<code>SaveChangesInterceptor</code>, <code>IQueryExpressionInterceptor</code>), relational databases (SQL Server, SQLite), ASP.NET Core middleware and DI, System.Text.Json, NuGet packaging, GitHub Actions with OIDC Trusted Publishing.</li>
+  <li><b>Invariants:</b>
+    <b>I1</b> every committed audited change has its audit record committed with it.
+    <b>I2</b> no record exists for a change that did not commit.
+    <b>I3</b> audit rows are never changed or removed through the application.
+    <b>I4</b> configured secrets never reach the audit table in clear.
+    <b>I5</b> attribution (user, correlation) cannot be chosen by an untrusted caller.
+    <b>I6</b> every escape hatch (suppression) leaves a trace.
+    <b>I7</b> a bulk record means the same thing as an interceptor record.</li>
+</ul>
+
+<h3>Verified structure</h3>
+<div class="table-wrap"><table>
+<tr><th>Path</th><th>Role</th><th>Verified</th></tr>
+<tr><td><code>nuget/Simform.Data.Auditing/</code></td><td>The package: <code>Interception/</code> (capture, transaction, immutability, set-based guard, suppression), <code>Persistence/</code> (sink, bulk ops, model config, queries), <code>Internal/</code> (plans, snapshots, key format, column fitting, ids, name matching), <code>AspNetCore/</code> (claims user provider, correlation provider, middleware). 7,192 lines of C#.</td><td>Read: interceptor, sink, transaction strategy, bulk ops, serializer, ASP.NET Core integration, DI. Skimmed the rest.</td></tr>
+<tr><td><code>tests/Simform.Data.Auditing.Tests/</code></td><td>xUnit, 291 tests (269 on in-memory SQLite, 22 gated on SQL Server). 7,242 lines.</td><td>Run.</td></tr>
+<tr><td><code>Demo/</code></td><td>Separate solution, Department/Employee API consuming the packed <code>.nupkg</code>.</td><td>Read. Not run (needs SQL Server).</td></tr>
+<tr><td><code>.github/workflows/</code></td><td>CI (build, vulnerable-package check, tests against a throwaway SQL Server container, twice) and OIDC publish.</td><td>Read.</td></tr>
+</table></div>
+
+<h3>Configured environments and providers</h3>
+<p>Package: any EF Core provider (only dependency <code>Microsoft.EntityFrameworkCore [10.0.12, 11.0.0)</code>, plus a <code>FrameworkReference</code> to <code>Microsoft.AspNetCore.App</code>). Tests: SQLite in-memory, and SQL Server via <code>SIMFORM_AUDITING_TEST_SQLSERVER</code> (default: SQL Server LocalDB with Windows authentication). Demo: SQL Server LocalDB with integrated authentication (<code>&lt;DB_HOST&gt;</code>, no password in config).</p>
+
+<h3>Alternative paths</h3>
+<ul>
+  <li><code>SaveChangesAudited[Async]</code> for contexts with a retrying execution strategy: wraps the save in the strategy and a transaction (<code>Persistence/AuditedSaveChangesExtensions.cs:28-61</code>).</li>
+  <li><code>AuditedBulkOperations</code> for set-based writes (<code>Persistence/AuditedBulkOperations.cs:93-149</code>).</li>
+  <li>Non-web hosts: <code>AddDataAuditing</code> plus <code>AmbientCurrentUserProvider</code> / <code>AuditContext.BeginScope</code>.</li>
+  <li>Pooled/shared options: interceptor resolved from a dedicated root scope after an <code>[AuditScopeIndependent]</code> check (<code>DependencyInjection/AuditingDbContextOptionsExtensions.cs:152-174</code>).</li>
+</ul>
+
+<h3>Request flow (main scenario)</h3>
+<pre class="mermaid">
+flowchart TD
+  C[HTTP client] -->|"request + optional traceparent / X-Correlation-ID"| M[CorrelationIdMiddleware]
+  M -->|"resolve id: header if trusted, else Activity.TraceId, else TraceIdentifier, else GUIDv7"| A[Controller / service]
+  A -->|"SaveChangesAsync"| I1[AuditImmutabilityInterceptor<br/>refuse edits to AuditEntry]
+  I1 --> I2["AuditSaveChangesInterceptor.SavingChanges<br/>capture original values, user, correlation<br/>EnsureTransaction (own or caller's)"]
+  I2 --> EF[EF Core executes business batch]
+  EF --> I3["SavedChanges<br/>materialize records (keys, new values)<br/>fit columns, serialize JSON"]
+  I3 --> S["DbContextAuditSink<br/>IDatabase.SaveChanges(audit rows only)"]
+  S --> D{audit write ok?}
+  D -->|yes| CM[Commit owned transaction]
+  D -->|"no, FailClosed"| RB[Rollback owned tx, detach entities, throw AuditWriteException]
+  D -->|"no, FailOpen"| FO[Commit, hand records to IAuditFailureHandler]
+  CM --> DB[(&lt;DB_HOST&gt;: business tables + AuditEntries)]
+</pre>
+
+<h3>README claims vs code</h3>
+<ul>
+  <li><b>Supported:</b> two-phase capture, owning or joining a transaction, fail-closed/open semantics on the SaveChanges path, the last-interceptor check, column fitting, masking defaults, refusal of set-based writes to the audit table. All match the code and pass tests.</li>
+  <li><b>Not fully supported:</b> "An inbound correlation header is not adopted by default — a client could otherwise file its changes under another request's id" (README:215-218; <code>docs/PERSISTENCE.md:196-200</code>). A client can still do exactly this through <code>traceparent</code>, which the docs present as safe (<a href="#AUD-001">AUD-001</a>).</li>
+  <li><b>Not fully supported:</b> the <code>FailureMode</code> option table (README:352) reads as global, but audited bulk operations always fail closed (<a href="#AUD-003">AUD-003</a>).</li>
+</ul>
+
+<h3>Not reachable during this review</h3>
+<p>SQL Server: LocalDB failed to start on the review machine ("SQL Server process failed to start") and the Docker daemon was not running. The 22 SQL Server tests, the immutability-grant script and the sequential-id ordering claim are therefore <span class="badge nv">Not verified</span> here. CI claims to run them on every push. I did not run the demo end to end, for the same reason.</p>
+
+<!-- ============================================================ 3 -->
+<h2 id="components">3. Component assessment</h2>
+<div class="table-wrap"><table>
+<tr><th>Stage / component</th><th>Implementation found</th><th>Assessment</th><th>Evidence or concern</th><th>Recommended action</th></tr>
+<tr><td>Capture (phase 1)</td><td><code>AuditSaveChangesInterceptor.cs:471-683</code></td><td><span class="badge ok">Correct</span></td><td>Original values, no-op Modified skipped, owned parts folded into owner. ChangeStateTests, ModelShapeTests and ComplexTypeTests pass. Probe C row 1 correct.</td><td>None.</td></tr>
+<tr><td>Finalize and write (phase 2)</td><td><code>AuditSaveChangesInterceptor.cs:191-363</code>, <code>DbContextAuditSink.cs</code></td><td><span class="badge ok">Correct</span></td><td>Records built after store-generated keys exist. Sink writes only audit rows via <code>IDatabase</code>. Transaction released on every exit path (TransactionLifecycleTests pass).</td><td>None.</td></tr>
+<tr><td>Transaction strategy</td><td><code>DefaultAuditTransactionStrategy.cs</code>, <code>IAuditTransactionStrategy.cs:71-74</code></td><td><span class="badge med">Partially correct</span></td><td>Correct when it owns the transaction. When the caller owns it, a fail-closed audit failure leaves the business write committable.</td><td><a href="#AUD-002">AUD-002</a></td></tr>
+<tr><td>Failure modes</td><td><code>AuditSaveChangesInterceptor.cs:223-270</code></td><td><span class="badge ok">Correct</span> (SaveChanges) / <span class="badge med">Partial</span> (bulk)</td><td>Probe D: SaveChanges honours FailOpen, bulk ops do not.</td><td><a href="#AUD-003">AUD-003</a></td></tr>
+<tr><td>Immutability (EF layers)</td><td><code>AuditImmutabilityInterceptor.cs</code>, <code>AuditSetBasedWriteGuard.cs</code></td><td><span class="badge ok">Correct</span></td><td>AuditTrailIntegrityTests pass. Raw SQL is out of reach by design, as the docs state.</td><td>None.</td></tr>
+<tr><td>Immutability (DB grants)</td><td><code>docs/sql/audit-immutability.sql</code></td><td><span class="badge nv">Not verified</span></td><td>SqlServerImmutabilityScriptTests skipped locally.</td><td>Confirm green in CI.</td></tr>
+<tr><td>Audited bulk operations</td><td><code>AuditedBulkOperations.cs</code></td><td><span class="badge med">Partially correct</span></td><td>Value-matched writes, chunking, key-setter refusal: correct (BulkOperationTests and BulkConcurrencyTests pass). Record shape, suppression trace and failure mode differ from SaveChanges.</td><td><a href="#AUD-003">AUD-003</a>, <a href="#AUD-004">AUD-004</a>, <a href="#AUD-005">AUD-005</a></td></tr>
+<tr><td>Redaction</td><td><code>Redaction/</code>, <code>Internal/SensitiveNameMatcher.cs</code></td><td><span class="badge ok">Correct</span></td><td>SensitivePropertyTests, SensitiveNameMatchingTests and FrameworkSecretTests pass. Keys and enricher metadata are explicitly out of scope (<code>docs/SENSITIVE-DATA.md:276-280</code>).</td><td>None.</td></tr>
+<tr><td>Serialization</td><td><code>Serialization/AuditJsonSerializer.cs</code></td><td><span class="badge ok">Correct</span></td><td>NaN/Infinity, surrogate-safe truncation, bounded collections, exceptions from user <code>ToString()</code> contained (ValueEdgeCaseTests pass).</td><td>None.</td></tr>
+<tr><td>Column fitting, ids</td><td><code>Internal/AuditColumnFitter.cs</code>, <code>AuditIdGenerator.cs</code></td><td><span class="badge ok">Correct</span> (SQLite) / <span class="badge nv">Not verified</span> (SQL Server ordering)</td><td>ColumnFittingTests pass. The SQL Server clustered-order test was skipped.</td><td>Confirm in CI.</td></tr>
+<tr><td>User provider</td><td><code>AspNetCore/Providers/HttpContextProviders.cs:63-108</code></td><td><span class="badge ok">Correct</span></td><td>No user is invented for anonymous requests. Claim order is configurable.</td><td>None.</td></tr>
+<tr><td>Correlation provider and middleware</td><td><code>HttpContextProviders.cs:151-178</code>, <code>CorrelationIdMiddleware.cs</code></td><td><span class="badge med">Partially correct</span></td><td>Header validation is correct. Under the default configuration the id still comes from caller-controlled <code>traceparent</code> (probe A).</td><td><a href="#AUD-001">AUD-001</a></td></tr>
+<tr><td>Retrying strategy helpers</td><td><code>AuditedSaveChangesExtensions.cs</code></td><td><span class="badge ok">Correct</span> (tests) / <span class="badge nv">Not verified</span> (real transient faults)</td><td>RetryingStrategyTests pass on SQLite.</td><td>None.</td></tr>
+<tr><td>Demo API</td><td><code>Demo/Simform.Data.Auditing.ExternalDemo.Api/</code></td><td><span class="badge ok">Correct for scope</span></td><td>No audit code in controllers. Dev-only header user and audit endpoints. No authentication (documented).</td><td><a href="#AUD-006">AUD-006</a> (feed mapping)</td></tr>
+<tr><td>CI / publish</td><td><code>.github/workflows/*.yml</code></td><td><span class="badge ok">Correct</span></td><td>Actions pinned by SHA, image pinned by digest, <code>contents: read</code>, OIDC publishing, CI fails if any test is skipped.</td><td>None.</td></tr>
+</table></div>
+
+<!-- ============================================================ 4 -->
+<h2 id="findings">4. Detailed findings</h2>
+<p><b>Status legend:</b> <span class="badge ok">Confirmed</span> reproduced by executing code this session. <span class="badge low">Likely</span> established from code or docs, not executed. <span class="badge nv">Not verified</span> needs runtime evidence I did not have.
+<b>Severity:</b> <span class="badge crit">Critical</span> <span class="badge high">High</span> <span class="badge med">Medium</span> <span class="badge low">Low</span>. Counts: 0 Critical, 0 High, 4 Medium, 2 Low.</p>
+<p>All probes live in a scratch console project, <code>%TEMP%\claude\…\scratchpad\probes\</code> (<code>Program.cs</code>, <code>Probes.csproj</code>). It references the built <code>Simform.Data.Auditing.dll</code> from <code>nuget/Simform.Data.Auditing/bin/Release/net10.0/</code> and uses private in-memory SQLite databases plus ASP.NET Core <code>TestServer</code>. No submitted file was modified. Run with <code>PROBE_LIB_DIR=&lt;path to bin/Release/net10.0/&gt; dotnet run -- [A|B|C|D|E]</code>.</p>
+
+<!-- AUD-001 -->
+<div class="finding" id="AUD-001">
+<h3>AUD-001: Default configuration still lets the caller choose the correlation id (via <code>traceparent</code>)</h3>
+<p><span class="badge med">Medium</span> <span class="badge ok">Confirmed</span> Category: Security (integrity / attribution)</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/AspNetCore/Providers/HttpContextProviders.cs:164-170</code> (prefers <code>Activity.Current.TraceId</code>). Contract stated at <code>AspNetCore/AspNetCoreAuditOptions.cs:225-238</code>, <code>README.md:213-218</code>, <code>docs/PERSISTENCE.md:196-200</code>.</dd>
+<dt>Evidence</dt><dd>Probe A. Default <code>AddDataAuditingForAspNetCore</code>, <code>TrustInboundCorrelationHeader=false</code>, logging at Warning. A victim request runs first. An attacker then replays the victim's id, once as <code>X-Correlation-ID</code> and once inside <code>traceparent: 00-&lt;victim id&gt;-00f067aa0ba902b7-01</code>.
+<pre><code>victim request correlation id      : 16d9d8b92b23444fd39d1d24256f7127
+attacker X-Correlation-ID reuse -> : ebde2b1ee4314cbad4ad6c12288b2dc7   (ignored, as intended)
+attacker traceparent reuse      -> : 16d9d8b92b23444fd39d1d24256f7127   (adopted)
+WHERE CorrelationId = victim id returns 2 row(s):
+   Added Item new={"Id":1,"Active":true,"Name":"victim-change","Price":0}
+   Added Item new={"Id":3,"Active":true,"Name":"attacker-via-traceparent","Price":0}</code></pre></dd>
+<dt>Explanation</dt><dd>ASP.NET Core hosting starts the request <code>Activity</code> as a child of any inbound W3C <code>traceparent</code>, so <code>Activity.Current.TraceId</code> is whatever the client sent. <code>Resolve</code> puts that trace id ahead of every server-generated value. The header check that defaults to "don't trust" protects one header while a second, equally client-controlled header does the same thing. The docs describe <code>traceparent</code> continuation as the safe alternative, so integrators are told they are protected when they are not.</dd>
+<dt>Impact</dt><dd>Any client that can call an audited endpoint, authenticated or not, and that knows or guesses another request's id (ids are echoed in response headers and appear in shared logs and traces) can file its own changes inside that request's correlation group. An investigator running <code>WHERE CorrelationId = @id</code> then sees the attacker's changes as part of the victim's operation. User attribution (<code>UserId</code>) is <b>not</b> affected, which is why this is Medium rather than High. The id must be valid hex and is not secret, so the attack is cheap.</dd>
+<dt>Recommended fix</dt><dd>Treat <code>traceparent</code> like the header: trust it only by opt-in. Keep the raw trace id in the separate <code>TraceId</code> column for pivoting into traces.
+<pre><code>// AspNetCoreAuditOptions
+public bool TrustInboundTraceParent { get; set; }   // default false
+
+// HttpContextCorrelationIdProvider.Resolve
+var activity = Activity.Current;
+if (activity is { IdFormat: ActivityIdFormat.W3C }
+    &amp;&amp; (options.TrustInboundTraceParent || !activity.HasRemoteParent))   // HasRemoteParent: on the root activity, or walk Parent
+{
+    return activity.TraceId.ToHexString();
+}
+// otherwise fall through to a server-generated id (GUIDv7), never the client's trace id</code></pre>
+Alternative: always generate the correlation id server-side and record the inbound trace id only in <code>TraceId</code>. That is simpler, but it breaks "correlation id = trace id" for teams behind a trusted gateway. Gating with an option keeps both. Either way, update README §ASP.NET Core and <code>PERSISTENCE.md</code> §5.</dd>
+<dt>Acceptance criteria</dt><dd>A <code>TestServer</code> test sends <code>traceparent</code> carrying a chosen trace id under default options and asserts that the stored <code>CorrelationId</code> and echoed header differ from that id, while <code>TraceId</code> still equals it. A second test with the opt-in enabled asserts adoption.</dd>
+</dl>
+</div>
+
+<!-- AUD-002 -->
+<div class="finding" id="AUD-002">
+<h3>AUD-002: Fail-closed does not stop un-audited business writes from committing in a caller-owned transaction</h3>
+<p><span class="badge med">Medium</span> <span class="badge ok">Confirmed</span> Category: Correctness (audit completeness, invariant I1)</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Interception/DefaultAuditTransactionStrategy.cs:24-27, 69-73</code> (joins the caller's transaction). <code>Abstractions/IAuditTransactionStrategy.cs:71-74</code> (<code>Commit</code>/<code>Rollback</code> are no-ops when not owned). <code>Interception/AuditSaveChangesInterceptor.cs:311-315, 343-351</code> (fail-closed throws, rollback is a no-op). Behaviour summarised at <code>docs/PERSISTENCE.md:222</code>.</dd>
+<dt>Evidence</dt><dd>Probe E. Default <code>FailClosed</code>, an <code>IAuditSink</code> that throws (store unavailable), and a typical import loop that logs and continues inside one transaction:
+<pre><code>save of import-1: AuditWriteException (caller logs it and continues)
+save of import-2: AuditWriteException (caller logs it and continues)
+after commit: business rows=2, audit rows=0</code></pre></dd>
+<dt>Explanation</dt><dd>When the caller owns the transaction, the business <code>INSERT</code> has already run inside it by <code>SavedChanges</code>. The interceptor throws <code>AuditWriteException</code> and detaches the entities, but it cannot and does not roll back the caller's transaction. A caller that catches the exception, for example a "skip bad record and continue" import loop, then commits business rows with no audit records. Fail-closed is promoted as "rolls back the business write if the audit write fails" (README:352). That is true only when the package owns the transaction.</dd>
+<dt>Impact</dt><dd>Silent audit gaps in exactly the mode chosen to prevent them. Exploitability: needs application code that catches and continues in a transaction while the audit store is failing (or failing selectively, for example on an over-long value from a custom sink). No attacker control is needed.</dd>
+<dt>Recommended fix</dt><dd>Options, in order of preference:
+<ol>
+<li><b>Roll back the caller's transaction on fail-closed</b> (configurable, default on): <code>context.Database.CurrentTransaction?.Rollback()</code> before throwing. It is in core EF, so no new dependency. Trade-off: it surprises callers who expect to keep control; the exception message must say the transaction was rolled back.</li>
+<li><b>Poison the transaction</b>: remember the failed <code>IDbContextTransaction</code> per context and refuse the next save on that context while it is open (throw <code>AuditingConfigurationException</code>). This cannot stop a direct <code>tx.Commit()</code> without a Relational transaction interceptor.</li>
+<li>At minimum, document it in README §Configuration and PERSISTENCE §6: "in a caller-owned transaction, an <code>AuditWriteException</code> means you must roll back".</li>
+</ol></dd>
+<dt>Acceptance criteria</dt><dd>A test reproduces probe E (throwing sink, caller transaction, catch and continue, commit) and asserts 0 business rows committed, or asserts that commit/next save throws, according to the chosen option.</dd>
+</dl>
+</div>
+
+<!-- AUD-004 -->
+<div class="finding" id="AUD-004">
+<h3>AUD-004: Suppressed audited bulk operations leave no trace</h3>
+<p><span class="badge med">Medium</span> <span class="badge ok">Confirmed</span> Category: Security (logging and audit, invariant I6)</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Persistence/AuditedBulkOperations.cs:103-106</code> and <code>:142-145</code> (silent fallback to raw <code>ExecuteDelete</code>/<code>ExecuteUpdate</code>). Compare <code>Interception/AuditSaveChangesInterceptor.cs:508-518</code> (logs Warning 1106).</dd>
+<dt>Evidence</dt><dd>Probe B:
+<pre><code>bulk delete under suppression deleted 2 row(s)
+   warnings 1106 after bulk delete : 0
+   any Warning+ log after bulk     : 0
+   warnings 1106 after SaveChanges : 1
+   Deleted audit rows in table     : 0</code></pre></dd>
+<dt>Explanation</dt><dd>The package's own rule (comment at <code>AuditSaveChangesInterceptor.cs:510-511</code>, fix "AUD-006" in <code>IMPLEMENTATION-NOTES.md:858</code>) is that "a save that skipped auditing must leave a trace somewhere, or the escape hatch hides its own use". The bulk path, which can remove hundreds of thousands of rows in one call, falls back to the raw EF method with no log. <code>AuditSuppressionScope</code> is public, static and <code>AsyncLocal</code>, so any code in the flow can enter it.</dd>
+<dt>Impact</dt><dd>A mass delete or update can be executed with no audit row and no log line. That is a repudiation gap for compliance use. Exploitability: needs code execution inside the application (an insider, a compromised dependency, or a well-meant maintenance job), which is precisely the actor an audit trail exists to record.</dd>
+<dt>Recommended fix</dt><dd>Log the same Warning (new event id, for example 1109, or reuse 1106) with entity type, operation and affected count whenever a bulk call is skipped for suppression, and consider the same for <code>Enabled=false</code>. Example:
+<pre><code>if (AuditSuppressionScope.IsSuppressed)
+{
+    var n = await source.ExecuteDeleteAsync(ct);
+    LogBulkSuppressed(logger, typeof(TEntity).Name, "ExecuteDelete", n);  // Warning
+    return n;
+}</code></pre>
+This needs an <code>ILogger&lt;AuditedBulkOperations&gt;</code> injected (a constructor addition, minor-version compatible via DI).</dd>
+<dt>Acceptance criteria</dt><dd>A test runs <code>ExecuteDeleteAsync</code> and <code>ExecuteUpdateAsync</code> inside <code>AuditSuppressionScope</code> with a capturing logger and asserts exactly one Warning per call, carrying entity type and row count.</dd>
+</dl>
+</div>
+
+<!-- AUD-005 -->
+<div class="finding" id="AUD-005">
+<h3>AUD-005: Bulk-update records differ from interceptor records (no <code>ChangedColumns</code>, no enrichers, no-op records)</h3>
+<p><span class="badge med">Medium</span> <span class="badge ok">Confirmed</span> Category: Correctness (record semantics, invariant I7)</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Persistence/AuditedBulkOperations.cs:804-846</code> (<code>CreateRecord</code> sets no <code>ChangedColumns</code>, and metadata is only <code>bulkOperation</code> at <code>:824</code>). <code>:345-352</code> (a record for every row, changed or not). Compare <code>Interception/AuditSaveChangesInterceptor.cs:615-624</code> (no-op skipped) and <code>:650-658</code> (enrichers).</dd>
+<dt>Evidence</dt><dd>Probe C, with one enricher registered. A SaveChanges price update, a bulk price update, then a bulk update setting <code>Active=true</code> on a row already true:
+<pre><code>-- Modified id=1                         (SaveChanges)
+   ChangedColumns: ["Price"]
+   OldValues     : {"Id":1,"Price":5.0}
+   NewValues     : {"Id":1,"Price":9}
+   MetadataJson  : {"region":"probe-region"}
+-- Modified id=2                         (bulk, real change)
+   ChangedColumns: &lt;null&gt;
+   OldValues     : {"Id":2,"Active":true,"Name":"y","Price":5.0}
+   NewValues     : {"Id":2,"Active":true,"Name":"y","Price":7.0}
+   MetadataJson  : {"bulkOperation":true}
+-- Modified id=2                         (bulk, nothing changed)
+   ChangedColumns: &lt;null&gt;
+   OldValues     : {"Id":2,"Active":true,"Name":"y","Price":7.0}
+   NewValues     : {"Id":2,"Active":true,"Name":"y","Price":7.0}
+   MetadataJson  : {"bulkOperation":true}</code></pre></dd>
+<dt>Explanation</dt><dd>The bulk path builds full before/after snapshots but never diffs them, and it never calls <code>IAuditMetadataEnricher</code>. The interceptor diffs, skips no-op updates ("Recording that is noise, not an audit trail", <code>AuditSaveChangesInterceptor.cs:619-620</code>) and runs enrichers.</dd>
+<dt>Impact</dt><dd>Compliance queries built on <code>ChangedColumns</code> (for example "who changed <code>Salary</code>") silently miss every bulk update. Enricher metadata (tenant, client IP, request info) is absent exactly for mass changes. No-op bulk updates create misleading "Modified" history. No security exploit; this is a correctness gap for consumers.</dd>
+<dt>Recommended fix</dt><dd>In the update branch, diff each pair of snapshots per scalar, owned and complex path. Set <code>ChangedColumns</code>, honour <code>ModifiedValues=ChangedOnly</code> by restricting old/new to changed paths, and skip rows where nothing changed. They are still counted in the affected total, and can optionally be noted in metadata. Run the registered enrichers for each loaded <code>EntityEntry</code> before it is detached, then merge with <code>bulkOperation=true</code>. If full snapshots are intentional, document the difference in README §Set-based operations.</dd>
+<dt>Acceptance criteria</dt><dd>Tests: a bulk update of one column yields <code>ChangedColumns = ["Price"]</code> and old/new restricted to it. A no-op bulk update yields 0 records but returns the affected count. With an enricher registered, bulk records carry its metadata plus <code>bulkOperation</code>.</dd>
+</dl>
+</div>
+
+<!-- AUD-003 -->
+<div class="finding" id="AUD-003">
+<h3>AUD-003: Audited bulk operations ignore <code>FailureMode = FailOpen</code></h3>
+<p><span class="badge low">Low</span> <span class="badge ok">Confirmed</span> Category: Resilience / Config</p>
+<dl class="f">
+<dt>Location</dt><dd><code>nuget/Simform.Data.Auditing/Persistence/AuditedBulkOperations.cs:364-372, 380-385</code> (sink exception rolls everything back; <code>_options.FailureMode</code> never read). Contract at <code>README.md:352</code>.</dd>
+<dt>Evidence</dt><dd>Probe D (<code>FailOpen</code> with a registered handler and a throwing sink):
+<pre><code>SaveChanges: committed=True, handler calls=1
+Bulk delete: threw InvalidOperationException: probe: audit store unavailable
+Bulk delete: row still present=True, handler calls added=0</code></pre></dd>
+<dt>Explanation</dt><dd>The bulk path always behaves fail-closed, which is the safe direction, but nothing documents it. A team that chose <code>FailOpen</code> for availability gets failures on bulk jobs during an audit-store outage, and its failure handler never sees them.</dd>
+<dt>Impact</dt><dd>Availability only: unexpected job failures, and inconsistent operator signals (no handler call, no event 1102). No data or audit loss.</dd>
+<dt>Recommended fix</dt><dd>Either honour <code>FailOpen</code> per chunk (commit the operation and pass the chunk's records to <code>IAuditFailureHandler</code>, mirroring <code>SavedChangesAsync</code>), or keep fail-closed deliberately and say so in README's option table and §Set-based operations ("audited bulk operations are always fail-closed"). Documenting it is a reasonable choice given the volume involved.</dd>
+<dt>Acceptance criteria</dt><dd>A test of the chosen behaviour: either the handler receives the records and the delete commits, or a docs statement plus a test pinning fail-closed under <code>FailOpen</code>.</dd>
+</dl>
+</div>
+
+<!-- AUD-006 -->
+<div class="finding" id="AUD-006">
+<h3>AUD-006: Demo feed configuration has no package-source mapping</h3>
+<p><span class="badge low">Low</span> <span class="badge low">Likely</span> Category: Security (supply chain hygiene)</p>
+<dl class="f">
+<dt>Location</dt><dd><code>Demo/nuget.config:16-17</code></dd>
+<dt>Evidence</dt><dd>Code: two sources (<code>nuget.org</code> and the local <code>../artifacts</code> folder) and no <code>&lt;packageSourceMapping&gt;</code>. The <code>Simform.Data.Auditing</code> id exists on nuget.org (0.1.0 to 2.0.0, per README:447-449). Not executed: proving a resolution switch would mean publishing a package.</dd>
+<dt>Explanation</dt><dd>Without mapping, NuGet resolves <code>Simform.Data.Auditing</code> from whichever source satisfies the version first. The demo's stated purpose is to "prove the packed <code>.nupkg</code> is actually installable". If nuget.org ever carries the same version, for example after a real publish of a different build, the demo can test the wrong bits without anyone noticing.</dd>
+<dt>Impact</dt><dd>Low. Simform controls the id on nuget.org, so this is a test-integrity concern more than a dependency-confusion attack.</dd>
+<dt>Recommended fix</dt><dd><pre><code>&lt;packageSourceMapping&gt;
+  &lt;packageSource key="simform-local"&gt;&lt;package pattern="Simform.Data.Auditing" /&gt;&lt;/packageSource&gt;
+  &lt;packageSource key="nuget.org"&gt;&lt;package pattern="*" /&gt;&lt;/packageSource&gt;
+&lt;/packageSourceMapping&gt;</code></pre></dd>
+<dt>Acceptance criteria</dt><dd><code>dotnet restore -v n</code> in <code>Demo/</code> shows <code>Simform.Data.Auditing</code> resolved from <code>simform-local</code>.</dd>
+</dl>
+</div>
+
+<!-- ============================================================ 5 -->
+<h2 id="security">5. Security review summary</h2>
+<div class="table-wrap"><table>
+<tr><th>#</th><th>Dimension</th><th>Result</th><th>Evidence</th><th>Findings</th></tr>
+<tr><td>1</td><td>Secrets management</td><td><span class="badge ok">Pass</span></td><td>No gitleaks or trufflehog installed, so I grepped tracked files and full git history for key, token, password, connection-string, private-key and cloud-key patterns. 18 unique hits, 0 real secrets: the CI hits are a per-run generated shell variable (<code>Password=&lt;REDACTED&gt;</code> = <code>$password</code>), and the test hits are fake fixture values used to prove masking. The demo connection string uses integrated authentication with no password. <code>.vs/</code>, <code>artifacts/</code>, <code>bin/</code> and <code>obj/</code> are ignored and untracked. Publishing uses OIDC, so no API key is stored.</td><td>None</td></tr>
+<tr><td>2</td><td>Authentication and session</td><td><span class="badge ok">Pass</span> (library) / N/A (demo, documented)</td><td>The library assumes no auth mechanism and returns no user for unauthenticated principals (<code>HttpContextProviders.cs:75-93</code>). The demo has no identity provider by design; the header user exists only in Development (<code>Program.cs:57-61</code>).</td><td>None</td></tr>
+<tr><td>3</td><td>Authorization</td><td>N/A (library) / <span class="badge ok">Pass</span> (demo scope)</td><td>Demo audit endpoints return 404 outside Development (<code>AuditsController.cs:196-199, 233-236</code>). Production needs an auditor policy (listed as a prerequisite).</td><td>None</td></tr>
+<tr><td>4</td><td>Input handling and injection</td><td><span class="badge ok">Pass</span></td><td>All bulk predicates are parameterised expression trees (<code>AuditedBulkOperations.cs:573-650</code>). Correlation header is character- and length-checked (<code>HttpContextProviders.cs:188-205</code>). DTOs in the demo, so no over-posting. No raw SQL in the package.</td><td>None</td></tr>
+<tr><td>5</td><td>Output and web surface</td><td><span class="badge ok">Pass</span></td><td>Only output is the echoed correlation header, already validated. Swagger is Development-only.</td><td>None</td></tr>
+<tr><td>6</td><td>Network and SSRF</td><td>N/A</td><td>No outbound calls. The demo's <code>TrustServerCertificate=True</code> is LocalDB-only development config.</td><td>None</td></tr>
+<tr><td>7</td><td>Cryptography</td><td><span class="badge ok">Pass</span></td><td>SHA-256 is used only for deterministic column fitting, not security. Ids are GUIDv7 or SQL-sequential and are not used as secrets.</td><td>None</td></tr>
+<tr><td>8</td><td>Data protection and privacy</td><td><span class="badge ok">Pass</span> (with documented limits)</td><td>Secret names and Identity/DataProtection columns are masked by default (tests pass). Keys and enricher metadata are explicitly unmasked (<code>SENSITIVE-DATA.md:276-280</code>). The demo masks <code>Salary</code>.</td><td>None</td></tr>
+<tr><td>9</td><td>Dependencies and supply chain</td><td><span class="badge med">Finding</span> (minor)</td><td><code>dotnet list package --vulnerable --include-transitive</code>: none. Central package management, <code>nuget.config</code> cleared to nuget.org, actions pinned by SHA, SQL image pinned by digest. EF1001 internal-API use is bounded by <code>[10.0.12, 11.0.0)</code>; EF Core 11.0.0 is available, so a port is pending.</td><td><a href="#AUD-006">AUD-006</a></td></tr>
+<tr><td>10</td><td>Containers and IaC</td><td><span class="badge ok">Pass</span></td><td>No images shipped. CI SQL container is throwaway, uses a generated masked password and a digest-pinned image. Workflow permissions are <code>contents: read</code>, plus <code>id-token: write</code> only on publish, which runs in an environment.</td><td>None</td></tr>
+<tr><td>11</td><td>Denial of service and abuse</td><td><span class="badge ok">Pass</span></td><td><code>MaxValueLength</code>, <code>BulkOperationMaxRows</code>, chunked bulk work bounded by a parameter budget, and capped correlation header length. Demo list endpoints are capped at 500.</td><td>None</td></tr>
+<tr><td>12</td><td>Logging and audit</td><td><span class="badge med">Finding</span></td><td>Source-generated structured logs with event ids 1010 and 1100-1108. Correlation id is pushed into the log scope. Gaps: suppressed bulk ops are silent, and the correlation id is caller-choosable.</td><td><a href="#AUD-001">AUD-001</a>, <a href="#AUD-004">AUD-004</a></td></tr>
+<tr><td>13</td><td>Technology-specific (EF Core / relational)</td><td><span class="badge med">Finding</span></td><td>Immutability: EF layers pass; DB grants not verified locally. Transaction integrity is correct when the package owns the transaction, and has a gap when the caller owns it.</td><td><a href="#AUD-002">AUD-002</a></td></tr>
+</table></div>
+
+<!-- ============================================================ 6 -->
+<h2 id="positive">6. Positive observations</h2>
+<ul>
+  <li><b>Transactions are released on every failure route</b>, including the <code>DbContext.SaveChangesFailed</code> event used for concurrency exceptions, plus a stale-buffer backstop (<code>AuditSaveChangesInterceptor.cs:365-467, 485-492</code>). TransactionLifecycleTests and FailureAndTransactionTests pass.</li>
+  <li><b>The sink writes only the audit rows</b> through <code>IDatabase.SaveChanges</code> and never calls a nested <code>SaveChanges</code>, so business changes are not saved twice and unrelated pending edits are not swept in (<code>DbContextAuditSink.cs:18-26, 32-68</code>).</li>
+  <li><b>Fail-closed detaches entities</b> that EF accepted but the database does not hold, so the context never claims phantom state (<code>AuditSaveChangesInterceptor.cs:1065-1074</code>).</li>
+  <li><b>The last-interceptor rule is checked, not assumed</b> (<code>EnsureRunsLast</code>, <code>:992-1020</code>), and saves suppressed by an earlier interceptor are not audited (<code>:499-504</code>).</li>
+  <li><b>Audited bulk writes match on the values just read</b>, so they cannot misattribute a concurrent change (<code>AuditedBulkOperations.cs:689-711</code>). Key-changing setters are refused before any SQL runs (<code>:163-225</code>).</li>
+  <li><b>The serializer is defensive</b>: NaN/Infinity as strings, surrogate-safe truncation, element-boundary collection truncation with real counts, and exceptions from user <code>ToString()</code> contained (<code>AuditJsonSerializer.cs:137-377</code>).</li>
+  <li><b>The header threat is handled thoughtfully</b>: <code>X-Correlation-ID</code> is ignored by default and validated when trusted. Probe A confirmed the header path behaves as documented.</li>
+  <li><b>Honest scope documentation</b>: database cascade deletes, raw SQL and bulk cost (about two orders of magnitude) are stated plainly in the README.</li>
+  <li><b>Build discipline</b>: <code>TreatWarningsAsErrors</code>, latest-recommended analysers and mandatory XML docs. The build produced 0 warnings this session.</li>
+  <li><b>CI/CD hygiene</b>: SHA-pinned actions, digest-pinned image, a skipped test fails CI, a newest-EF-patch matrix leg, and OIDC Trusted Publishing.</li>
+</ul>
+
+<!-- ============================================================ 7 -->
+<h2 id="testing">7. Testing results and validation gaps</h2>
+<h3>Commands run</h3>
+<div class="table-wrap"><table>
+<tr><th>Command</th><th>Result</th></tr>
+<tr><td><code>dotnet build -c Release</code></td><td>Succeeded, 0 warnings, 0 errors, 36.6 s (SDK 10.0.301 via roll-forward from the pinned 10.0.100)</td></tr>
+<tr><td><code>dotnet test -c Release --no-build</code></td><td>Passed: 269, Failed: 0, Skipped: 22, Total: 291, 18 s</td></tr>
+<tr><td><code>dotnet test --filter FullyQualifiedName~SqlServer</code> after <code>sqllocaldb start</code></td><td>LocalDB failed to start ("SQL Server process failed to start"). 22 skipped, 2 passed (non-gated helpers).</td></tr>
+<tr><td><code>docker info</code></td><td>Daemon not running, so the CI-style container could not be used</td></tr>
+<tr><td><code>dotnet list package --vulnerable --include-transitive</code></td><td>No vulnerable packages in either project</td></tr>
+<tr><td><code>dotnet list package --outdated</code></td><td>EF Core 11.0.0 available (the package is bounded below 11 on purpose). Test-only packages behind.</td></tr>
+<tr><td>Secret pattern scan (tree and history)</td><td>18 unique hits, 0 real secrets (see §5.1)</td></tr>
+<tr><td>Probes A to E (scratch console)</td><td>All five reproduced (AUD-001 to AUD-005)</td></tr>
+</table></div>
+
+<h3>What the tests do not cover</h3>
+<ul>
+  <li>Caller-chosen <code>traceparent</code> under default options. The existing test <code>An_untrusted_inbound_correlation_header_is_not_adopted</code> covers only the header (AUD-001).</li>
+  <li>Fail-closed inside a caller-owned transaction followed by commit (AUD-002).</li>
+  <li>Suppression on the bulk path, bulk-record shape versus interceptor records, enrichers on bulk, no-op bulk updates (AUD-004, AUD-005).</li>
+  <li><code>FailOpen</code> with bulk operations (AUD-003).</li>
+  <li>The demo has no automated test. Its consumption of the packed package is verified only manually, per <code>docs/PACKAGING.md</code>.</li>
+</ul>
+<p>Mutation spot-check by reasoning: removing the <code>LogSaveSuppressed</code> call would fail the AUD-006-era test, while the bulk path has no equivalent test, which is consistent with AUD-004 going unnoticed.</p>
+
+<h3>Validation gaps from this session</h3>
+<p>SQL Server tier (22 tests), the immutability grant script, SQL Server sequential-id ordering, and the demo end to end are all <span class="badge nv">Not verified</span>. Recommended: start Docker Desktop and run <code>SIMFORM_AUDITING_TEST_SQLSERVER="&lt;connection string from env&gt;" dotnet test</code>, or confirm the latest green CI run.</p>
+
+<!-- ============================================================ 8 -->
+<h2 id="quality">8. Quality evaluation (domain-specific)</h2>
+<p>Built from invariants I1 to I7. Expected behaviour comes from the README and docs; I have not invented thresholds.</p>
+<div class="table-wrap"><table>
+<tr><th>Scenario</th><th>Expected behaviour</th><th>Metric</th><th>How to measure</th></tr>
+<tr><td>Insert / update / delete via SaveChanges (single, composite, owned, complex keys)</td><td>Exactly one record per audited entity per save, correct action and key, old/new per README table</td><td>Record count = audited entities; field-level equality</td><td>Existing ChangeState/ModelShape/ComplexType tests; extend to SQL Server in CI</td></tr>
+<tr><td>Audit store fails, package owns the transaction, FailClosed</td><td>Business write rolled back, entities detached</td><td>Business rows committed = 0</td><td>FailureAndTransactionTests (passing)</td></tr>
+<tr><td>Audit store fails, caller owns the transaction, FailClosed</td><td>No business row commits without its record (I1)</td><td>Business rows without matching audit row = 0</td><td>Probe E as a test (currently fails: 2 vs 0)</td></tr>
+<tr><td>Caller sends a chosen <code>traceparent</code> / <code>X-Correlation-ID</code>, default options</td><td>Stored correlation id is not caller-chosen (I5)</td><td>Rows sharing the victim id that were written by another request = 0</td><td>Probe A as a TestServer test (currently 1)</td></tr>
+<tr><td>Bulk update of one column</td><td>Record semantics match SaveChanges (I7)</td><td><code>ChangedColumns</code> populated; enricher keys present; no-op rows produce 0 records</td><td>Probe C as a test</td></tr>
+<tr><td>Bulk or save under <code>AuditSuppressionScope</code></td><td>A Warning log per suppressed call (I6)</td><td>Warnings per suppressed call = 1</td><td>Probe B as a test</td></tr>
+<tr><td>Concurrent change between bulk read and write</td><td><code>AuditConcurrencyException</code>, nothing kept</td><td>Rows changed = 0, records = 0</td><td>SqlServerHardeningTests (CI)</td></tr>
+<tr><td>Hand-made <code>AuditEntry</code> insert / update / ExecuteDelete</td><td>Refused (I3)</td><td>Exceptions raised; DB rows unchanged</td><td>AuditTrailIntegrityTests; grant script test on SQL Server</td></tr>
+<tr><td>Secret-named property changes</td><td>Value masked, change still listed (I4)</td><td>Clear-text secret occurrences in audit table = 0</td><td>SensitivePropertyTests; scan the audit table of a seeded run</td></tr>
+<tr><td>Bulk cost</td><td>About two orders of magnitude slower than unaudited (README)</td><td>Audited / unaudited wall time at 10k and 100k rows</td><td>Benchmark on the target provider; record the hardware</td></tr>
+</table></div>
+
+<!-- ============================================================ 9 -->
+<h2 id="plan">9. Prioritised remediation plan</h2>
+<p>No exposed credential was found, so no revoke-and-rotate step is needed.</p>
+<div class="table-wrap"><table>
+<tr><th>Phase</th><th>Recommendation</th><th>Findings</th><th>Expected outcome</th><th>Definition of done</th></tr>
+<tr><td><span class="badge high">Phase 1: Must fix</span></td><td>Gate <code>traceparent</code>-derived correlation ids behind an opt-in. Fix the README and PERSISTENCE wording.</td><td><a href="#AUD-001">AUD-001</a></td><td>The default configuration delivers the documented guarantee</td><td>TestServer test: chosen traceparent not adopted by default, adopted with opt-in; <code>TraceId</code> still recorded</td></tr>
+<tr><td><span class="badge high">Phase 1: Must fix</span></td><td>Make fail-closed effective in caller-owned transactions (roll back by default, or poison and document)</td><td><a href="#AUD-002">AUD-002</a></td><td>I1 holds in every transaction mode</td><td>Probe E test: 0 business rows after catch-continue-commit (or commit refused)</td></tr>
+<tr><td><span class="badge med">Phase 2: Should fix</span></td><td>Log suppressed bulk operations</td><td><a href="#AUD-004">AUD-004</a></td><td>No silent mass changes</td><td>Warning per suppressed bulk call, asserted in a test</td></tr>
+<tr><td><span class="badge med">Phase 2: Should fix</span></td><td>Diff bulk snapshots, populate <code>ChangedColumns</code>, honour <code>ChangedOnly</code>, skip no-ops, run enrichers</td><td><a href="#AUD-005">AUD-005</a></td><td>Bulk and SaveChanges records are interchangeable for consumers</td><td>Probe C test assertions</td></tr>
+<tr><td><span class="badge med">Phase 2: Should fix</span></td><td>Get the SQL Server tier green locally or attach a CI run link to the submission</td><td>Validation gap</td><td>22 skipped tests verified</td><td>CI run showing 291/291 passed, 0 skipped</td></tr>
+<tr><td><span class="badge low">Phase 3: Nice to have</span></td><td>Decide and document bulk behaviour under FailOpen</td><td><a href="#AUD-003">AUD-003</a></td><td>Predictable operations during audit-store outages</td><td>README statement plus a pinning test</td></tr>
+<tr><td><span class="badge low">Phase 3: Nice to have</span></td><td>Add <code>packageSourceMapping</code> to <code>Demo/nuget.config</code></td><td><a href="#AUD-006">AUD-006</a></td><td>The demo always tests the locally packed bits</td><td>Restore log shows the local source</td></tr>
+<tr><td><span class="badge low">Phase 3: Nice to have</span></td><td>Plan the EF Core 11 port (EF1001 internal APIs: <code>GetInfrastructure</code>, <code>BuildSettersExpression</code>)</td><td>Maintainability</td><td>No forced pin when consumers move to EF 11</td><td>Matrix CI leg on EF 11</td></tr>
+</table></div>
+
+<!-- ============================================================ 10 -->
+<h2 id="feedback">10. Developer feedback</h2>
+<p>Thank you for a very solid submission. The engineering depth is evident: the transaction and failure-path handling in particular is better than most production auditing libraries. The points below are about making the edges match the guarantees the documentation already promises.</p>
+<h3>Required</h3>
+<ol>
+  <li><b>AUD-001:</b> the "inbound correlation id is not trusted by default" guarantee also has to cover <code>traceparent</code>, or the docs have to stop presenting it as protected. Probe A shows a forged trace id landing in another request's group with all-default settings.</li>
+  <li><b>AUD-002:</b> decide how fail-closed behaves when the caller owns the transaction, implement it, and test the catch-and-continue pattern. Today the mode meant to guarantee completeness can commit un-audited rows.</li>
+</ol>
+<h3>Recommended</h3>
+<ol>
+  <li><b>AUD-004:</b> apply your own "escape hatches must leave a trace" rule to <code>AuditedBulkOperations</code>.</li>
+  <li><b>AUD-005:</b> make bulk-update records carry <code>ChangedColumns</code> and enricher metadata, and skip no-ops, so consumers do not need two query strategies.</li>
+  <li>Include evidence that the SQL Server tier ran (a CI run link or local output) with each submission. The review could not reproduce it.</li>
+</ol>
+<h3>Optional</h3>
+<ol>
+  <li><b>AUD-003:</b> document, or implement, FailOpen for bulk operations.</li>
+  <li><b>AUD-006:</b> package-source mapping in the demo.</li>
+  <li>Consider keeping review reports out of the repository: <code>review/</code> is not in <code>.gitignore</code>, and an earlier report was committed and then removed.</li>
+</ol>
+<h3>Include in the next submission</h3>
+<ul>
+  <li>New tests for each fixed finding, named after the finding ID.</li>
+  <li>Test summary from a run with SQL Server reachable (expect 291+ passed, 0 skipped).</li>
+  <li>Updated README and PERSISTENCE sections for correlation trust, caller-owned transactions and bulk-operation semantics.</li>
+</ul>
+
+<!-- ============================================================ 11 -->
+<h2 id="checklist">11. Acceptance checklist</h2>
+<div class="table-wrap"><table>
+<tr><th>Criterion</th><th>Status</th><th>Evidence or what is needed</th></tr>
+<tr><td>Builds cleanly with analysers as errors</td><td><span class="badge ok">Pass</span></td><td>0 warnings, 0 errors this session</td></tr>
+<tr><td>Test suite passes</td><td><span class="badge med">Partial</span></td><td>269/269 executed tests pass. 22 SQL Server tests not run locally.</td></tr>
+<tr><td>Every Added/Modified/Deleted entity via SaveChanges is audited</td><td><span class="badge ok">Pass</span></td><td>Tests plus probe C</td></tr>
+<tr><td>Audit write atomic with business write</td><td><span class="badge med">Partial</span></td><td>Pass when the package owns the transaction. Fails with a caller-owned transaction plus catch-and-continue (<a href="#AUD-002">AUD-002</a>).</td></tr>
+<tr><td>User and correlation attribution</td><td><span class="badge med">Partial</span></td><td>User: pass. Correlation: caller-choosable by default (<a href="#AUD-001">AUD-001</a>).</td></tr>
+<tr><td>Sensitive values masked</td><td><span class="badge ok">Pass</span></td><td>Redaction tests. Documented limits for keys and enrichers.</td></tr>
+<tr><td>Audit rows immutable through the application</td><td><span class="badge ok">Pass</span></td><td>AuditTrailIntegrityTests</td></tr>
+<tr><td>Audit rows immutable at database level</td><td><span class="badge nv">Not verified</span></td><td>Needs a SQL Server run of SqlServerImmutabilityScriptTests</td></tr>
+<tr><td>Set-based operations audited</td><td><span class="badge med">Partial</span></td><td>Rows and transactions correct. Record shape, suppression trace and failure mode differ (<a href="#AUD-003">AUD-003</a>, <a href="#AUD-004">AUD-004</a>, <a href="#AUD-005">AUD-005</a>).</td></tr>
+<tr><td>No secrets in source or history</td><td><span class="badge ok">Pass</span></td><td>Pattern scan, 0 real secrets</td></tr>
+<tr><td>No known-vulnerable dependencies</td><td><span class="badge ok">Pass</span></td><td><code>dotnet list package --vulnerable</code></td></tr>
+<tr><td>Package installable by an external consumer</td><td><span class="badge nv">Not verified</span></td><td>Demo not run (needs SQL Server). <code>artifacts/</code> holds 4.0.0 packages.</td></tr>
+<tr><td>Documentation matches behaviour</td><td><span class="badge med">Partial</span></td><td>Mismatches listed in §2 "README claims vs code"</td></tr>
+</table></div>
+
+<footer>
+<p><b>Assumptions:</b> requirements are taken from the repository's README and <code>docs/</code>, since no separate acceptance criteria were supplied. The package is judged as a production-intended library; the demo is judged as a non-exposed demonstration, per its README.</p>
+<p><b>Redaction check:</b> before publishing, this file was searched for key, token, password, secret and connection-string patterns, private-key headers, local hostnames and loopback or private IP addresses, and credentials in URLs. Result: clean. The only credential-shaped strings are rendered as <code>&lt;REDACTED&gt;</code> or placeholders such as <code>&lt;DB_HOST&gt;</code>. Probe correlation ids are random values generated during the run.</p>
+<p>Reviewer: Claude (automated code and security review, evidence-based). Probes: scratch project outside the repository; no submitted file was modified apart from ignored build output under <code>bin/</code> and <code>obj/</code>.</p>
+</footer>
+
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+try {
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', securityLevel: 'strict' });
+} catch (e) { /* plain-text diagram remains visible */ }
+</script>
+</body>
+</html>

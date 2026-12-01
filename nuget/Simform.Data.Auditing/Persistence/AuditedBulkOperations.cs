@@ -243,6 +243,7 @@ public sealed class AuditedBulkOperations(
         var lease = await transactionStrategy
             .EnsureTransactionAsync(context, cancellationToken)
             .ConfigureAwait(false);
+        var wrote = false;
 
         try
         {
@@ -307,6 +308,7 @@ public sealed class AuditedBulkOperations(
 
                     foreach (var (query, rows) in targets)
                     {
+                        wrote = true;
                         var deleted = await query.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
                         count += EnsureAffectedMatches(deleted, rows, verb, typeof(TEntity));
                     }
@@ -320,6 +322,7 @@ public sealed class AuditedBulkOperations(
                 {
                     foreach (var (query, rows) in targets)
                     {
+                        wrote = true;
                         var updated = await query.ExecuteUpdateAsync(setters, cancellationToken).ConfigureAwait(false);
                         count += EnsureAffectedMatches(updated, rows, verb, typeof(TEntity));
                     }
@@ -377,10 +380,18 @@ public sealed class AuditedBulkOperations(
             await lease.CommitAsync(cancellationToken).ConfigureAwait(false);
             return total;
         }
-        catch
+        catch (Exception ex)
         {
             // CancellationToken.None: a cancelled caller token must not stop the rollback.
             await lease.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+
+            // In a caller-owned transaction the rows already deleted or updated are still in it, with
+            // no audit records. Roll it back too, so a caller that catches and commits cannot keep them.
+            if (wrote && !lease.OwnsTransaction && lease.IsTransactional && _options.RollBackCallerTransactionOnFailure)
+            {
+                _ = await CallerTransaction.TryRollBackAsync(context, ex).ConfigureAwait(false);
+            }
+
             throw;
         }
         finally

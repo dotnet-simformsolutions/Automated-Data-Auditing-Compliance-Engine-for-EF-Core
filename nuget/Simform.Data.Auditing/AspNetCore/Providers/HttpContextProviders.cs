@@ -65,8 +65,10 @@ public sealed class HttpContextCurrentUserProvider(
 /// <param name="options">The header name and validation limits.</param>
 /// <remarks>
 /// Resolution order, first hit wins: the value stashed by <c>CorrelationIdMiddleware</c>, the
-/// inbound header, the current activity's W3C trace identifier, the request trace identifier, then a
-/// freshly generated value.
+/// inbound header (only when <see cref="AspNetCoreAuditOptions.TrustInboundCorrelationHeader"/>), the
+/// current activity's W3C trace identifier (a trace continued from the caller's <c>traceparent</c>
+/// only when <see cref="AspNetCoreAuditOptions.TrustInboundTraceParent"/>; otherwise a generated
+/// value), the request trace identifier, then a freshly generated value.
 /// </remarks>
 [AuditScopeIndependent]
 public sealed class HttpContextCorrelationIdProvider(
@@ -117,7 +119,16 @@ public sealed class HttpContextCorrelationIdProvider(
         var activity = Activity.Current;
         if (activity is not null && activity.IdFormat == ActivityIdFormat.W3C)
         {
-            return activity.TraceId.ToHexString();
+            var traceId = activity.TraceId.ToHexString();
+            if (options.TrustInboundTraceParent || !IsContinuedFromCaller(httpContext, activity, traceId))
+            {
+                return traceId;
+            }
+
+            // The trace id was chosen by the caller through traceparent. Adopting it would let a
+            // client file its changes under another request's id, exactly what distrusting the
+            // correlation header prevents. The raw trace id still lands in the TraceId column.
+            return Guid.CreateVersion7().ToString("D");
         }
 
         if (httpContext is not null && !string.IsNullOrEmpty(httpContext.TraceIdentifier))
@@ -126,6 +137,50 @@ public sealed class HttpContextCorrelationIdProvider(
         }
 
         return Guid.CreateVersion7().ToString("D");
+    }
+
+    /// <summary>
+    /// Whether the current trace was continued from trace context the caller supplied.
+    /// </summary>
+    /// <remarks>
+    /// Two signals, either is enough: the root activity has a remote parent, or the inbound
+    /// propagation header (as read by <see cref="DistributedContextPropagator.Current"/>) carries the
+    /// same trace id. The second covers hosts that re-parent the activity without flagging it remote.
+    /// </remarks>
+    private static bool IsContinuedFromCaller(HttpContext? httpContext, Activity activity, string traceId)
+    {
+        var root = activity;
+        while (root.Parent is not null)
+        {
+            root = root.Parent;
+        }
+
+        if (root.HasRemoteParent)
+        {
+            return true;
+        }
+
+        if (httpContext is null)
+        {
+            return false;
+        }
+
+        DistributedContextPropagator.Current.ExtractTraceIdAndState(
+            httpContext.Request.Headers,
+            static (object? carrier, string fieldName, out string? fieldValue, out IEnumerable<string>? fieldValues) =>
+            {
+                fieldValues = null;
+                fieldValue = carrier is IHeaderDictionary headers
+                    && headers.TryGetValue(fieldName, out var value)
+                    && value.Count > 0
+                        ? value.ToString()
+                        : null;
+            },
+            out var inboundTraceParent,
+            out _);
+
+        return inboundTraceParent is not null
+            && inboundTraceParent.Contains(traceId, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -16,6 +16,28 @@ public sealed class AuditOptions
     /// <summary>What to do when audit records cannot be persisted. Defaults to fail-closed.</summary>
     public AuditFailureMode FailureMode { get; set; } = AuditFailureMode.FailClosed;
 
+    /// <summary>
+    /// Whether a transaction owned by the caller is rolled back when a fail-closed audit write fails
+    /// inside it. Defaults to <see langword="true"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When the package opens the transaction itself, a fail-closed failure always rolls it back.
+    /// When the caller already owns one (<c>BeginTransaction</c> or an ambient
+    /// <c>TransactionScope</c>), the business rows are already written inside it by the time the
+    /// audit write fails. Without a rollback, a caller that catches <see cref="AuditWriteException"/>
+    /// and carries on — a "skip the bad record" import loop, say — would commit those rows with no
+    /// audit records, which is exactly what fail-closed exists to prevent.
+    /// </para>
+    /// <para>
+    /// With this on, the caller's transaction is rolled back before the exception is thrown,
+    /// including any earlier work in it, and can no longer be committed. Audited bulk operations
+    /// behave the same way. Set it to <see langword="false"/> only if the application always rolls
+    /// back itself on <see cref="AuditWriteException"/>.
+    /// </para>
+    /// </remarks>
+    public bool RollBackCallerTransactionOnFailure { get; set; } = true;
+
     /// <summary>Whether entities are audited by default. Defaults to opt-out.</summary>
     public AuditCaptureMode CaptureMode { get; set; } = AuditCaptureMode.OptOut;
 

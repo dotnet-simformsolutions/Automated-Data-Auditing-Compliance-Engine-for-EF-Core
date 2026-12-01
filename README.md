@@ -209,13 +209,14 @@ implementations of both, in the `Simform.Data.Auditing.AspNetCore` namespace:
 - `ICurrentUserProvider`, backed by `HttpContext.User` — reads a configurable, ordered list of
   claim types (defaults handle both a raw JWT's `sub` and ASP.NET Core's claim-mapped
   `NameIdentifier`). Returns no user for an unauthenticated request rather than inventing one.
-- `ICorrelationIdProvider`, backed by `Activity.Current`'s W3C trace id (which ASP.NET Core
-  continues from an inbound `traceparent`), then the request's trace identifier, then a generated
-  id. `CorrelationIdMiddleware` resolves it once per request and echoes it on the response header
-  (`X-Correlation-ID` by default). An inbound correlation header is **not** adopted by default — a
-  client could otherwise file its changes under another request's id; set
-  `TrustInboundCorrelationHeader = true` only behind a gateway that sets the header and strips it
-  from client requests.
+- `ICorrelationIdProvider`, backed by `Activity.Current`'s W3C trace id, then the request's trace
+  identifier, then a generated id. `CorrelationIdMiddleware` resolves it once per request and echoes
+  it on the response header (`X-Correlation-ID` by default). Neither an inbound correlation header
+  nor a trace continued from an inbound `traceparent` is adopted as the correlation id by default —
+  both are caller-controlled, and a client could otherwise file its changes under another request's
+  id. A continued trace id is still recorded in the `TraceId` column. Set
+  `TrustInboundCorrelationHeader = true` / `TrustInboundTraceParent = true` only behind a gateway
+  that sets those headers and strips them from client requests.
 
 Steps 2 and 4 above (`AddDataAuditingForAspNetCore(...)` and `app.UseCorrelationId()`) wire both
 in.
@@ -350,6 +351,7 @@ Quick option reference:
 |---|---|---|
 | `Enabled` | `true` | Kill switch — `false` makes the interceptor a no-op. |
 | `FailureMode` | `FailClosed` | `FailClosed` rolls back the business write if the audit write fails and detaches the affected entities, so the context never claims what the database does not hold (discard the context afterwards); `FailOpen` commits anyway and hands the failed records to a registered `IAuditFailureHandler`. |
+| `RollBackCallerTransactionOnFailure` | `true` | With `FailClosed`, when the save (or an audited bulk operation) runs inside a transaction **the caller** owns — `BeginTransaction` or a `TransactionScope` — that transaction is rolled back before `AuditWriteException` is thrown, including any earlier work in it, and can no longer be committed. Without this, a caller that catches the exception and commits would keep rows with no audit records. Set `false` only if your code always rolls back on `AuditWriteException`. |
 | `CaptureMode` | `OptOut` | `OptOut` audits everything except what's excluded; `OptIn` audits nothing unless explicitly marked. |
 | `ModifiedValues` | `ChangedOnly` | `ChangedOnly` captures only properties EF reports as modified; `AllProperties` captures the whole row regardless. |
 | `OwnedEntities` | `NestInOwner` | Folds an owned type's change into the owner's snapshot, including when the owner itself is `Unchanged`. |

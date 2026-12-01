@@ -24,12 +24,28 @@ public sealed class AspNetCoreAuditOptions
     /// The header is caller-controlled. It is length- and character-checked, so it cannot inject
     /// anything, but a caller can still pick a value another request used and make its own changes
     /// appear in that request's <c>WHERE CorrelationId = @id</c> results. Off by default, the
-    /// identifier comes from the current W3C trace (which ASP.NET Core already continues from an
-    /// inbound <c>traceparent</c>), the request's trace identifier, or a generated value. Set this to
-    /// <see langword="true"/> only behind a gateway you trust to set — and to strip from client
-    /// requests — the header.
+    /// identifier comes from a server-started W3C trace, the request's trace identifier, or a
+    /// generated value — see <see cref="TrustInboundTraceParent"/> for a trace continued from the
+    /// caller. Set this to <see langword="true"/> only behind a gateway you trust to set — and to
+    /// strip from client requests — the header.
     /// </remarks>
     public bool TrustInboundCorrelationHeader { get; set; }
+
+    /// <summary>
+    /// Whether a W3C trace id continued from an inbound <c>traceparent</c> (or <c>Request-Id</c>)
+    /// header may be used as the correlation identifier. Default <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// ASP.NET Core starts the request activity as a child of any inbound <c>traceparent</c>, so its
+    /// trace id is exactly as caller-controlled as <see cref="CorrelationHeader"/>. With this off, a
+    /// continued trace id is not adopted as the correlation id — a fresh server-generated value is
+    /// used instead — while the raw trace id is still recorded in the audit row's <c>TraceId</c>
+    /// column, so audit rows remain pivotable into the distributed trace. A trace the server started
+    /// itself is still used as the correlation id. Set this to <see langword="true"/> only when every
+    /// caller that can reach the application is trusted to propagate trace context — typically
+    /// behind a gateway that strips or regenerates <c>traceparent</c> on client requests.
+    /// </remarks>
+    public bool TrustInboundTraceParent { get; set; }
 
     /// <summary>
     /// The maximum accepted length of an inbound correlation identifier.

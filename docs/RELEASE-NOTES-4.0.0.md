@@ -22,6 +22,8 @@ append-only ledger table.
 | 3.0.0 | Common secret names (`Password`, `Token`, `ApiKey`, `Secret`, `Pin`, `Otp`, `SecurityStamp`, …) are **masked by default**, matched by word (`UserPassword`, `ResetToken`, `client_secret`). ASP.NET Core Identity token values and Data Protection keys are masked too. | Check your audit rows. Use `AuditOptions.NonSensitivePropertyNames` for a name that is masked but should not be. |
 | 4.0.0 | A `SaveChanges` interceptor registered **after** `AddDataAuditing(sp)` is refused with `AuditingConfigurationException` on the first save. | Call `AddInterceptors(...)` before `AddDataAuditing(sp)`, and move `SaveChanges` interceptors out of `OnConfiguring`. Run one save in your smoke tests. |
 | 4.0.0 | `AspNetCoreAuditOptions.TrustInboundCorrelationHeader` now defaults to **`false`**. Correlation comes from the W3C trace, then the request's trace identifier. | Set it to `true` only behind a gateway that sets the header and strips it from client requests. |
+| 4.0.0 | A trace continued from an inbound **`traceparent`** is no longer adopted as the correlation id (new `AspNetCoreAuditOptions.TrustInboundTraceParent`, default `false`). Such a request gets a generated correlation id; the trace id is still stored in `TraceId`. Server-started traces are unchanged. | To group by distributed trace, query `TraceId`. Set `TrustInboundTraceParent = true` only when every caller is trusted to propagate trace context (for example behind a gateway that regenerates `traceparent`). |
+| 4.0.0 | Under `FailClosed`, an audit failure inside a transaction **the caller owns** now rolls that transaction back (new `AuditOptions.RollBackCallerTransactionOnFailure`, default `true`), including earlier work in it. Committing it afterwards throws. Audited bulk operations behave the same. | Start a new transaction to retry after `AuditWriteException`. Set the option to `false` only if your code always rolls back itself. |
 | 4.0.0 | On SQL Server, `AuditEntry.Id` values are **SQL Server-sequential** GUIDs rather than version 7 GUIDs (`AuditOptions.IdGeneration = Automatic`). Other providers get monotonic version 7 GUIDs. | Nothing, unless a tool relies on ids being version 7: pin `IdGeneration = Version7`. Sort by `TimestampUtc` when you need time order. |
 | 4.0.0 | An audited bulk `ExecuteUpdateAsync` whose setters assign a **primary-key** property is refused with `InvalidOperationException` before anything runs. | Change keys through `SaveChanges`, which audits the old row as Deleted and the new one as Added. |
 
@@ -43,6 +45,8 @@ append-only ledger table.
 **Failure handling**
 - Fail-closed rolls the business write back on any record-building or audit-write failure
   (`AuditWriteException`). The transaction is released on every exit path, including cancellation.
+  This now holds inside a caller-owned transaction too: a caller that catches the exception and
+  commits can no longer keep un-audited rows.
 - Fail-open: an exception thrown by your `IAuditFailureHandler` no longer fails a save that has
   already committed. It is logged at **Critical, event id 1107**, and the handler receives
   `CancellationToken.None`. **Alert on event 1107**: it means audit records were lost.
