@@ -1,7 +1,23 @@
-# Release checklist: making the repository public and publishing 3.0.0
+# Release checklist: making the repository public and publishing 4.0.0
 
 What must be true before this repository is made public, and before the next version goes to
 nuget.org. Each item names who has to act. Items marked **blocker** stop the release on their own.
+
+## Status (2026-12-01)
+
+| # | Item | Status |
+|---|---|---|
+| 1 | License sign-off | **Open** — legal / leadership |
+| 2 | Repository ownership | **Done** — `dotnet-simformsolutions`, default branch `main`, `RepositoryUrl` matches |
+| 3 | Git history | **Prepared, not applied** — squashed single-commit branch `public-release` built locally; a repository admin decides how it replaces `main` (see §3) |
+| 4 | nuget.org ownership, trusted-publishing policy, `NUGET_USER` | **Open** — nuget.org organization admin; `NUGET_USER` is still unset |
+| 6 | Public message | **Open** — leadership |
+| 7 | Branch protection, secret scanning | **Open** — repository admin; branch protection needs the repository public (or a paid plan) |
+| 8 | Database grants in release notes | **Done** — `docs/RELEASE-NOTES-4.0.0.md`, "Required production step" |
+| 9 | Pre-run checks | CI green with 301/301 tests (SQL Server tier included) on `02468b2`; package packs and `Demo/` builds against the packed 4.0.0. **Open:** run `Demo/` against SQL Server |
+
+For publishing to nuget.org alone (repository still private), items 1 and 4 are the blockers;
+items 3, 6 and 7 gate making the repository public.
 
 ## 1. License — legal sign-off (blocker)
 
@@ -38,6 +54,13 @@ publishes its whole history. The existing commits still contain:
 
 Publish from a fresh history (a single squashed initial commit pushed to the new public repository),
 or rewrite the existing history with `git filter-repo` before the repository is made public.
+
+A squashed branch, `public-release`, has been prepared locally: one root commit with no parent, the
+current tree minus `review/`. Its tree was scanned for non-example email addresses, local `C:\`
+paths, non-local server names, images and personal account names; none were found. Once approved, a
+repository admin can, for example, push it to a new public repository as `main`, or replace this
+repository's `main` with it (a force push, which breaks every existing clone and fork). Any copy of
+the old history — clones, forks, `public-main` — must be deleted, or it remains readable.
 
 ## 4. nuget.org package ownership (blocker for publishing)
 
@@ -95,18 +118,19 @@ table for the application's principal — is a **required** production step, not
 hardening, and that the application's runtime login must not be `db_owner`: migrations run under a
 separate login.
 
-## 9. Publishing 3.0.0
+## 9. Publishing 4.0.0
 
-`3.0.0` is a major version because common secret names are now masked by default — matched by word,
-so `UserPassword` or `ResetToken` are masked too — which changes what existing consumers' audit rows
-contain. Release notes should lead with that (and with `NonSensitivePropertyNames` for over-masked
-names), then the fixes listed in `docs/IMPLEMENTATION-NOTES.md`, including the startup options
-validation and `SaveChangesAuditedAsync` for retrying execution strategies.
+4.0.0 is the first nuget.org release since 2.0.0 (3.0.0 and 3.1.0 were never published), so it
+ships both majors' breaking changes. `docs/RELEASE-NOTES-4.0.0.md` leads with them: secret names
+masked by default, interceptor ordering enforced, the correlation header and `traceparent` no longer
+trusted by default, SQL Server-sequential audit ids, and fail-closed rolling back a caller-owned
+transaction.
 
 Before running the workflow:
 
-- [ ] CI is green on `main` for both EF Core matrix legs (`publish.yml` re-runs it and publishes only
-      if it passes). Locally, `dotnet test` passes with the SQL Server tier running, not skipped
-      (LocalDB, or `SIMFORM_AUDITING_TEST_SQLSERVER` set).
-- [ ] `dotnet pack -c Release -o artifacts`, then restore and run `Demo/` against the packed `3.0.0`.
-- [ ] Items 1–4 and 7 above are done, and the release notes carry item 8's required production step.
+- [x] CI is green on `main` for both EF Core matrix legs (`publish.yml` re-runs it and publishes only
+      if it passes), with the SQL Server tier running, not skipped — 301/301 on `02468b2`.
+- [x] `dotnet pack -c Release -o artifacts`, then restore and build `Demo/` against the packed `4.0.0`.
+- [ ] Run `Demo/` against SQL Server with the packed `4.0.0`.
+- [ ] Items 1 and 4 above are done (and 3, 6 and 7 before the repository is made public).
+- [x] The release notes carry item 8's required production step.
