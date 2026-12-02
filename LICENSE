@@ -1,16 +1,3 @@
-LICENSE PENDING LEGAL SIGN-OFF — NOT A FINALIZED DECISION
-
-The license under which Simform.Data.Auditing is released must be approved by Simform Solutions'
-legal and engineering leadership before this repository is made public. Do not treat the text
-below as Simform's chosen license until that decision is made and this notice is removed.
-
-Note for that decision: Simform.Data.Auditing 0.1.0, 1.0.0 and 2.0.0, and
-Simform.Data.Auditing.AspNetCore 0.1.0 and 1.0.0, are already published on nuget.org with "MIT" in
-their package metadata. nuget.org allows those versions to be unlisted but not deleted. See
-docs/RELEASE-CHECKLIST.md.
-
----
-
 MIT License
 
 Copyright (c) 2026 Simform Solutions

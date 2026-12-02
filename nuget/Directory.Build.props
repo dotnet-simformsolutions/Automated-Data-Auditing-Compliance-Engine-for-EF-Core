@@ -10,12 +10,7 @@
     <Company>Simform Solutions</Company>
     <Copyright>Copyright (c) Simform Solutions</Copyright>
 
-    <!--
-      PENDING LEGAL SIGN-OFF — see LICENSE and docs/RELEASE-CHECKLIST.md. Simform legal/leadership
-      must approve the license before the repository is made public or another version is
-      published. Note that versions up to 2.0.0 are already on nuget.org with MIT in their metadata,
-      and nuget.org only allows unlisting, not deletion. Update this and LICENSE together.
-    -->
+    <!-- Keep in sync with LICENSE. -->
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
 
     <PackageReadmeFile>README.md</PackageReadmeFile>

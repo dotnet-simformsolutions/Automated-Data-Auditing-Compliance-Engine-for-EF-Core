@@ -7,10 +7,10 @@ nuget.org. Each item names who has to act. Items marked **blocker** stop the rel
 
 | # | Item | Status |
 |---|---|---|
-| 1 | License sign-off | **Open** — legal / leadership |
+| 1 | License sign-off | **Done** — MIT confirmed for 4.0.0; pending banner removed from `LICENSE` |
 | 2 | Repository ownership | **Done** — `dotnet-simformsolutions`, default branch `main`, `RepositoryUrl` matches |
 | 3 | Git history | **Prepared, not applied** — squashed single-commit branch `public-release` built locally; a repository admin decides how it replaces `main` (see §3) |
-| 4 | nuget.org ownership, trusted-publishing policy, `NUGET_USER` | **Open** — nuget.org organization admin; `NUGET_USER` is still unset |
+| 4 | nuget.org ownership, trusted-publishing policy, `NUGET_USER` | **Partly done** — trusted-publishing policy and `NUGET_USER` set under the personal account `dharvi-patel`; moving ownership to a Simform organization is still open |
 | 6 | Public message | **Open** — leadership |
 | 7 | Branch protection, secret scanning | **Open** — repository admin; branch protection needs the repository public (or a paid plan) |
 | 8 | Database grants in release notes | **Done** — `docs/RELEASE-NOTES-4.0.0.md`, "Required production step" |
@@ -18,6 +18,7 @@ nuget.org. Each item names who has to act. Items marked **blocker** stop the rel
 
 For publishing to nuget.org alone (repository still private), items 1 and 4 are the blockers;
 items 3, 6 and 7 gate making the repository public.
+
 
 ## 1. License — legal sign-off (blocker)
 
